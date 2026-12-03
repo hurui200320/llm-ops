@@ -692,3 +692,91 @@ starts stayed at 27-49 s.
   start on demand). Tune-tree scripts: `ab84_point.sh` / `ab84_run.sh`, `glm84_point.sh` / `glm84_run.sh`
   (arms `a70`/`b74`/`b84`; tags are lane-prefixed `ds-*`/`glm-*` - the 1.1.74 scripts shared one tag namespace
   and the GLM run overwrote the DS r1/r2 JSONs, which is why only 5 of that round's files remain).
+
+# 20261203 Maya 1.1.92 upgrade: both engines at parity, answers unchanged, DS prefill regression carries over
+
+Upgraded to `v1.1.92` (commit `8973d957e87bd7fda019a1c81b968932359f01e3`, 197 commits over `v1.1.84` across
+1.1.85-1.1.92, CI run `47042532252` / job `144034196667`, `ghcr.io/hurui200320/llm-ops-maya:1.1.92-rocm-gfx1100`,
+digest `sha256:7346f72d2843a1f56a0f83e7911f0afc4191df2edf2eb3115f098b9b5acb5173`, 30,145,423,275 B; the
+llama.cpp pin `3cf03257...`, the ROCm base digest `3db551c4...` and the `engine=0.1.27` session ABI are
+unchanged - the slots survived). Most of the range is Inkling-2 (`maya-ik2`, 1.1.85-1.1.91 AMD kernels), Hy4,
+Ling and the new Intel Arc/SYCL backend: `ENGINES=maya,maya-ds4` unchanged, no ik2 build, and none of it is
+compiled into our image. No breaking changes: `tools/stamps.py`, `tools/iq_pack.py`, `tools/ds4/`, `tools/hip/`
+gfx1100 tables, `tools/vision/glm5next_patch.py`, `serve/glm5_chat_template.jinja`, `compile_engine_hip`'s cmake
+line and every deployed knob are untouched (no repack, no Dockerfile or entrypoint change).
+
+- **Upstream changes that matter here**:
+  - **#1347 (GLM, 1.1.88): the tier scheduler no longer demotes an extra resident per boundary for a spare that
+    is still draining** (a missing spare now waits for its in-flight demotion; `fast_boundary` refilled with "n
+    demotions a refill"). Upstream measures ~8 % decode where part of the model lives in RAM (our lane's 36 GB
+    RAM tier is in that class) and says answers "can differ" once on such layouts, same run to run - the
+    canonical probe reproduced below, with `MAYA_GLM_SAME_ANSWERS` on.
+  - **GLM state fixes (1.1.92)**: `c30fa1da` (#1475 family) makes a verify window stopped inside a drafting step
+    commit only its verified rows (EOS/PAUSE/STOP at mid-window offset k commits 1+k, never the terminating
+    token; CPU unit test `tests/glm_dsa/glm_verify_commit_test.cpp`), and `3ae9e09b` (#1335) drops the stale
+    snapshot past a reused prefix, so a prompt stopped mid-read no longer leaves the previous conversation with a
+    wrong saved state - both on our MTP-drafting slot-keeping lane. `743a4c09` (#1466) sets the prompt memo
+    before the literal memo, closing the startup race that answered simultaneous first requests with 500 (the
+    llama-swap lazy-start shape). `04cb110c` (#1407) keeps a quoted `</think>`-style tag in the reasoning.
+  - **DS (re-landed and final in the tag)**: #1272 (a prompt that continues a stopped read's state takes back a
+    kept conversation covering clearly more of it; committed, reverted, re-landed as `2879c3ef`) and #1375 (skip
+    the redundant routing-table zeroing at startup; `d89b2734`). `70cca1d7` fixes a pre-C++23 dangle in the
+    named-k lists that made `pick_form` throw `std::length_error` at load on gcc-13 builds (with #1416, the
+    gcc-13 load crash) - relevant to our build.
+  - **#1227 reverted to opt-in**: the attempt to make multi-GPU GLM-5.3-Flash prompt prestage default-on was
+    rolled back ("back to opt-in, as in v1.1.87"); an explicit `MAYA_GLM_PRESTAGE=160` stays honored (start log:
+    "prestage 1371: 160 experts" borrowed per part).
+  - **Inert on these lanes (checked in the diff/code)**: the new DSA one-call score+select kernels
+    (`glm_dsa_indexer.cuh`, `glm_prompt_dsa*.cuh`) are `#if !defined(MAYA_USE_HIP)` - CUDA-only, sm_80+; #1256
+    `MAYA_LINK_PICK` is maya-ik2/maya-mm3 pairs only (the docs row names both engines); #1238
+    `MAYA_DS4_PEER_VMM` is TP2/BAR1; #1048 is CDNA MFMA; #1023 the 744B KV-streaming opt-in; the Windows
+    pinning work (#1366/#1378) is `_WIN32`-guarded; and all ik2/hy4/ling/mm3/Intel-arc/EXL3 work.
+  - **No lossy optimization is default-on** for `maya`/`maya-ds4`: every new default-on kernel in the range is
+    bit-exact or CUDA-only, the one default behavior change is the #1347 scheduling fix, and all new
+    answer-affecting knobs are opt-in and off (`MAYA_GLM_DFLASH_GPU_STAGE`, `MAYA_GLM_WIN_*` - DFlash2-only;
+    `DS4_ROUTER_ROWS`, `DS4_EG_LATE`, `MAYA_DS4_CPU_LANE_CPUS`, `MAYA_DS4_LANE_JOBS` - screened per
+    [notes/TODO.md](TODO.md); `MAYA_GLM_WARM_PROMPT` and `MAYA_GLM_DISK_READERS` decisions there too).
+- **Verification (production lanes through llama-swap, all on the 1.1.92 image)**: all 3 lanes passed the 7/7
+  functional gates (6/6 `gate.py`-family + the 4K picture gate; GLM plain **and** through `:ablation`): 4K
+  `prompt_tokens` 10,579 on GLM plain and through the alias (the 137x77 grid, no downscale) and 1,146 on both DS
+  lanes - identical to the 1.1.84 records. Cold starts 24.1 / 46.0 / 22.8 s (DS / GLM / abiray; 1.1.84: 22 / 40 /
+  22). Live configs clean on all three (no entrypoint diff lines, only "installed repo-configs-*/...json"). Slots
+  across the bump (ABI and pack sizes unchanged): the main DS lane kept 1 conversation / 0.01 GB - 4 more
+  removed as "not this model's or incomplete", the 7-day TTL expiring their later-November mtimes, not an
+  identity break - and the 4K gate restored it ("took back a 1145-token conversation ... 1 new tokens to read");
+  the abiray lane kept all 23 / 1.12 GB; GLM kept 1 / 0.24 GB and restored the 10,578-token 4K conversation from
+  disk in 1.1 s. Reserves read honest: DS `vram-late.txt` still 416/416 (the tune-tree start read 1630/1628 MiB
+  free with everything loaded, then recorded 288 after the load and 384 after the 512k ladder); GLM 224/224
+  beside 1200/650 (free-with-loaded 1436/872, unchanged), int8 latent cache, `rl2b4` take-two kernels on both
+  cards, zero `glm stall:` lines. DS tune-tree start log: prompt chunk 16384, ~71 % of prompt experts on the CPU
+  lane, RAM store 3,512 experts (36.0 GB, 6.0 s read at load). Vision budgets unchanged (1140 DS, 12288 + the
+  4711 MiB footprint GLM).
+- **One-shot 512k ladder (post-upgrade only, `ab92_point.sh`/`glm92_point.sh` b92 r1 on the tune trees,
+  `cache_n 0`, `run_longctx --ctx 524288 --in-pcts 40,85 --out-pct 1 --reps 1`, 2026-12-03)**:
+
+  | Lane / level | 1.1.84 (r1 / r2 / r3 / r4) | 1.1.92 (r1, one shot) | Mean Δ | Floors (card0 / card1) & RAM |
+  | --- | ---: | ---: | ---: | --- |
+  | **DS** pp 40 % | 1,242.8 / 1,149.9 / 1,256.4 / 1,178.9 (1,207.0) | 1,243.6 | +3.0 % | 704 / 753 MiB; `MemAvailable` 10.0 GiB, swap >=59.1 GiB free |
+  | **DS** tg 40 % | 25.7 / 26.1 / 25.9 / 26.1 (26.0) | 25.7 | ±0 % | band 25.0-26.5 |
+  | **DS** pp 85 % | 1,177.2 / 1,176.9 / 1,152.1 / 1,174.3 (1,170.1) | 1,181.2 | +0.9 % | — |
+  | **DS** tg 85 % | 26.9 / 27.8 / 27.1 / 26.7 (27.1) | 26.4 | -2.6 % | band 25.7-27.4, acceptance-led |
+  | **GLM** pp 40 % | 963.5 / 948.6 (956.1) | 968.9 | +1.3 % | 217 / 780 MiB; `MemAvailable` 7.2 GiB, swap >=63.5 GiB free |
+  | **GLM** tg 40 % | 18.3 / 18.9 (18.6) | 17.3 | -7.0 % | acceptance 0.766 vs 0.771/0.793 |
+  | **GLM** pp 85 % | 994.0 / 975.3 (984.7) | 974.5 | -1.0 % | in the lane's 943-978 band |
+  | **GLM** tg 85 % | 19.4 / 16.9 (18.2) | 18.0 | -1.1 % | acceptance 0.744 vs 0.795/0.757 |
+
+  Both engines at parity with the 1.1.84 bands: pp (the clean compute signal) is inside the recorded spread on
+  both lanes, tg is acceptance/sampling-led and every point sits inside the documented bands; the GLM tg 40 %
+  draw is the low end of the 16.3-18.8 band. **The 1.1.74 -> 1.1.84 DS prefill regression is unchanged** (b92
+  reads the 1.1.84 level, ~-9 % at 40 % and ~-6 % at 85 % against the 1.1.74 means; no #1252 follow-up landed in
+  1.1.85-1.1.92), still above the >= 1000 t/s target at 85 %; the [notes/TODO.md](TODO.md) bisect/report item
+  stands. GLM's ladder floor is 44 MiB lower on card0 than the b84 arms (217 vs 261) and `MemAvailable` 1.3 GiB
+  lower, both inside the host's run-to-run page-cache/desktop spread; the reserve lines themselves are unchanged.
+- **Answer identity**: DS probe md5 `a68ac5c2bd8e79637e5f9f4d6abab917` - the canonical `a68ac5c2...` hash of the
+  1.1.64-1.1.84 rounds; GLM `9eec69b560915a75683f4dec57416e92` - the canonical `9eec69b5...` hash, reproduced
+  with `MAYA_GLM_SAME_ANSWERS` on despite #1347. No version effect.
+- **Deployment**: the three `deploy/llama-swap.config.yaml` lanes point at `1.1.92-rocm-gfx1100` (commit
+  `4e5a4cd`); llama-swap's config watcher picked it up and the lanes above ran the gates; left unloaded (lazy
+  start on demand). Tune-tree scripts: `ab92_point.sh` / `ab92_run.sh`, `glm92_point.sh` / `glm92_run.sh` (arms
+  `b84`/`b92`, the b92 one-shot as run; b84 stays available for a same-hour drift control). Gate logs:
+  `/mnt/unenc-xfs/maya/tune/gate192/`.
