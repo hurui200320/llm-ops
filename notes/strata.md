@@ -712,3 +712,60 @@ With `maya-ds4` serving the ISTA set faster on every axis ([notes/maya.md](maya.
   stall, no GPU pause. `:npt` re-check: `preserve_thinking` is still silently dropped by the OpenAI path in 0.2.22
   (`serve/frontend.py` forwards `enable_thinking`/`reasoning_effort` only; the 20261121 finding stands).
 
+# 20261203 Upgrade to 0.2.24 (engine 0.1.72) — Qwen engine jump 0.1.69 → 0.1.72, no speed regression
+
+- **Pins (0.2.24)**: `ghcr.io/hurui200320/llm-ops-strata:0.2.24-rocm-gfx110x`, digest
+  `sha256:19cac872a2dd86953a0a7ffeb13ed1a602b1eafffd05b473fa605f7dd33e9f7d` (2,019,318,204 B on host; CI run
+  `47043994021`, job `144039108546`, repo commit `4297fab`), built from upstream `v0.2.24` commit
+  `70ac2f24647cbd6c645de9e8916ea30435aa9f86` (Terminal 0.2.24 / Control `0.1.72`; every engine, Qwen and Inkling,
+  0.1.72 — Control and the engines share one number). Engine package
+  `strata-engine-0.1.72-linux-x86_64-hip-rx7900.tar.gz` (277,663,518 B, sha256 `b842d863…`, manifest `89655839…`,
+  `build_id de049c2208cb+rocm`, 587 files, feed sequence 140). hipBLASLt table byte-identical (`1bb8cd2e…`, 26 rows,
+  version `100200`). Upstream `tools/docker/entrypoint.sh` is byte-identical to v0.2.22 (sha256 `ce022f87…`), so the
+  fork re-applied its four changes as-is; `build.sh` and `fetch-engines.py` unchanged, the workflow stayed a plain
+  upstream build.
+- **Skipped 0.2.23**: its Linux/aarch64 Qwen engines stayed 0.1.69 (only the Windows/Mac Qwen engines went to 0.1.70
+  for the Windows GGUF start crash #7131/#7155/#7206; Inkling 0.1.70/0.1.71), so the 0.2.22 → 0.2.24 jump is the
+  0.1.69 → 0.1.72 Qwen delta plus the 0.2.24 round.
+- **What changes for this box**: #7245 (an engine crash is reported as an engine fault, not blamed on RAM); #7075
+  (the CPU 4-row expert dot kernels turn on from two tokens per expert call; `STRATA_DOT_X4=0` restores 0.2.22);
+  the clean-room provenance rewrite of the x86 CPU expert/kq dots and of the split engine's HIP iqdot (split engine
+  inert here; upstream A/B on an A6000 IQ3_S with `--expert-cache 1500` measured identical answers); Strata's own
+  absorbed-MLA kernels (MLA models only — Flash-Next is not one); mgpu phase 0 (no engine behaviour change); and
+  opt-ins only: `--deterministic` / `STRATA_DETERMINISTIC=1`, `--kv-prealloc` (#6770, Inkling CUDA),
+  `--tail-role-token` (#7241, Inkling), `--fast-kernels` (R9700). `--kv auto` keeps FP16 on AMD (the lanes pin
+  `kv=int8`). DFlash2 still refuses beside `--pipeline-windows`; the lanes stay MTP. #7009's 8-wave grouped MoE is
+  `STRATA_INK_TOPUP_MOE` (Inkling only).
+- **Packaging change**: 0.2.24's `tools/packaging/package_terminal.py` prunes `serve/test_*.py`, `serve/fixtures/`
+  and `serve/*_golden.json` from the image (new `ignore()`), so the in-image serve suite is gone; mount the v0.2.24
+  tree's `terminal/serve/test_*.py`, `fixtures`, `*_golden.json`, `mcp_fake_server.py` and `terminal/tests/data`
+  (plus `terminal/tools/qwen4_intake_fixtures`) to run it.
+- **Rollout (2026-12-03)**: host checkout pulled `a17470f` (workflow + fork + config + READMEs). `docker pull` from
+  ghcr.io worked directly (no TLS block); digest matched CI. In-image inventory: `strata 0.2.24 (build 0.1.72)`,
+  engine `0.1.72 linux-x86_64-hip rx7900`, 587 files, `signed: true`, `usable: true`, no problems; entrypoint
+  sha256 `ce022f87…` and hipBLASLt table `1bb8cd2e…` unchanged. One setup pass per lane (the 0.1.69 run settings
+  named the old engine folder and were dropped; packs/MTP reused; the fork warned the vision budget applies on the
+  next start). Placement: vanilla **7,936 + 6,994 = 14,930 slots** in the setup start and **7,829 (14.20 GiB) +
+  6,994 (14.02 GiB) = 14,823** on the llama-swap lane start — the same plan as 0.2.22's last start in the same log
+  (7,829 + 6,994), with ±0.2 GiB planning noise across starts; RAM copy 23.86 GiB, lend 2,847 (all RAM-backed),
+  file tier 0.0 GiB, MTP 1,348 MiB + 212.9 MiB packed head, 1,762/1,124 MiB free. SC117 **7,776 (14.11 GiB) +
+  6,958 (13.95 GiB) = 14,734** (its 0.2.22 last start: identical); vision budget `max_tokens=8192,
+  min_tokens=1024` re-applied on both lanes; no `paused the GPU` or watchdog lines in either new start. Graceful
+  stop 3.45 s (vanilla) / 2.81 s (SC117).
+- **Verification**: 10/10 llama-swap gates on both lanes — chat SMOKE-OK, `/props` n_ctx 524288 (`build_info:
+  Strata 0.1.72`), declared bool tool arg (`include_forecast: true` as JSON bool), multi-turn tool result, `:npt`
+  alias, vision red/blue through the own reader, #5883 write_file repro (`</parameter>`, `</function>` and
+  `<tail-marker/>` survive in the tool-call value), #4754 `.5` → JSON `0.5`, own-Origin 200 / foreign-Origin 403
+  (lane-direct), strict-model gate (a wrong catalog-like name 404s; both aliases pass through `useModelName`). Two
+  model-side notes, not regressions: the vision gate needs `max_tokens ≥ 300` (the model reasons first; 64 cut it
+  with empty content), and for the #5883 repro the model itself drops the literal `</tool_call>` line from the
+  content (the 20261106 finding) — the parser kept everything it emitted. In-image serve discover with the v0.2.24
+  tests mounted: **2,429 tests, 90 skipped, 129 errors — all environment-only** (108 Inkling suites without the
+  shape engine / `tests/data/inkling`, 8 `test_tool_result_names` + 6 `test_hy4_dialect` from missing repo
+  templates, 3 import errors `web_i18n` / `test_hy4_tokenizer` / `test_strata_tokenizer` / `make_profile`, 1 app
+  `Monitor.tsx`, 1 Intel `server_intel.py`, 1 Inkling sample); the focused parser/tool set is **256/256 OK** with
+  `terminal/tests/data` and `qwen4_intake_fixtures` mounted.
+- **Speed spot (262144, `--out-pct 10`, 60/85%, 2 reps, vanilla)**: 60% pp **2,895.9** / tg **74.80**, 85% pp
+  **3,342.6** / tg **70.85**, accept 0.686/0.665 — vs 0.2.22's 2,923.2/74.20 and 3,017.1/72.30: 60% pp −0.9%,
+  tg +0.8%; 85% pp +10.8%, tg −2.0% — **no regression** (decode within the ±2% neutral band, 85% prefill faster;
+  per-rep pp/tg 2,473.7/74.10, 3,318.1/75.50, 3,297.6/71.50, 3,387.5/70.20).
