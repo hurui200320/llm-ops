@@ -1,7 +1,6 @@
 + Re-test DFlash2 on the Flash-Next lanes when a later Strata engine can run it beside
   `--pipeline-windows` (or lifts its layer-split decode): on 0.2.10/0.1.56 DFlash2 alone was 16-18%
   slower decode here (notes/qwen3.8/Flash-Next.md 20261103), and the two cannot be combined.
-+ Inkling 2 small? AA score 31, while deepseek v41f 1017 score 32, model cap ranked at 97, where the only model ranked after it is qwen3.8 fn, which is 106. Vision might be the best, better than Gemma 4 and Qwen3.8 Flash Next, good for reading comics and focus on details. Need test.
 + Upgrade llamacpp
 + Project Maya 1.1.84 DeepSeek prefill regression (accepted 20261128, still above target): pp 40 % 1,368.4 ->
   1,207.0, pp 85 % 1,260.0 -> 1,170.1 (means; interleaved same-hour 1.1.74 control reproduced the old
