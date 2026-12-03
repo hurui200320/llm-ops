@@ -29,6 +29,7 @@
     "DS4_HC_MIX_SPLIT": "2",
     "DS4_ROUTE_FUSE": "1",
     "DS4_SPLIT": "18,22",
+    "MAYA_DS4_EG_LATE": "1",
     "MAYA_DS4_SLOT_KEEP": "1",
     "MAYA_DS4_SLOT_CAP": "8",
     "MAYA_DS4_SLOT_RAM_GB": "6"

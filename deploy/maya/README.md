@@ -202,9 +202,9 @@ DeepSeek lanes' configs are `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.js
 quant) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json` (Abiray's uncensored re-quant of the
 same set) - identical engine settings in both: 512k, `--ssd-cache 36
 --reserve-mib 1664 --suffix-draft 0`, env `DS4_INDEX_TC=1 DS4_CHUNK_GFX11=16384 DS4_RING_MB=128 DS4_HC_STREAM=1
-DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_SLOT_KEEP=1 MAYA_DS4_SLOT_CAP=8
-MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ (rationale, tuning arms and numbers:
-notes/deepseek/v41f1017.md 20261104/20261105, the abiray lane: 20261112).
+DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_SLOT_KEEP=1
+MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ (rationale, tuning
+arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203, the abiray lane: 20261112).
 
 The engine knobs on that lane, in one line each (they exist only as engine environment, not config keys):
 
@@ -216,6 +216,7 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 | `DS4_HC_STREAM=1` | keeps the hybrid-cache mix/split on the layer's own stream (HIP defaults to a side stream): +4 % tg, bit-identical math |
 | `DS4_HC_MIX_SPLIT=2` | one launch for a window's hc_mix + hc_split on the side stream (exact, load-checked) |
 | `DS4_ROUTE_FUSE=1` | a decoded token's router gate and the next layer's guess in one launch (exact, load-checked): the largest single tg gain of the decode fusions |
+| `MAYA_DS4_EG_LATE=1` | a one-chunk prompt's layers start before all its Engram rows are read (each Engram layer waits for its own table; same rows, same bits): short one-chunk pp +2.4-5.9 % at ~4-16K tokens (largest when the rows come cold from the SSD), long-prompt pp neutral at 40/85 % of 512k, 7/7 gates; screened and adopted 2026-12-03 ([notes/deepseek/v41f1017.md](../../notes/deepseek/v41f1017.md) 20261203) |
 | `MAYA_DS4_SLOT_KEEP=1` | conversation slots: a conversation another request takes the model from is set aside (state + compressed KV) instead of dropped, so switching back reads only its new tokens; it persists across engine runs in `<pack>/slots` (the engine writes the RAM slots there at QUIT, so a llama-swap stop/restart reads on from them) |
 | `MAYA_DS4_SLOT_CAP=8` | conversations kept in RAM (engine default 4); past it the least recently used spills to the slot folder and is read back from there |
 | `MAYA_DS4_SLOT_RAM_GB=6` | steady-state RAM byte cap for the parked conversations (engine default `0` = count-limited only); a slot is tens to hundreds of MB (V4.1's compressed KV is ~1.1 KB/position per card, ~0.45 GB at 200k tokens on this pair) |
