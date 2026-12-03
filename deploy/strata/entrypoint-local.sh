@@ -1,13 +1,14 @@
 #!/bin/sh
 # Fork of upstream's /opt/strata/entrypoint.sh for the llm-ops llama-swap lane.
 #
-# Changes from upstream v0.2.22 (image
-# ghcr.io/hurui200320/llm-ops-strata:0.2.22-rocm-gfx110x, terminal 0.2.22 / engine
-# 0.1.69; upstream tools/docker/entrypoint.sh sha256
+# Changes from upstream v0.2.24 (image
+# ghcr.io/hurui200320/llm-ops-strata:0.2.24-rocm-gfx110x, terminal 0.2.24 / engine
+# 0.1.72; upstream tools/docker/entrypoint.sh sha256
 # ce022f876d9f2866b44d4b503a63d167d184bce6de3f46ad050813c46c09923f — v0.2.20..v0.2.22
-# only widened the model-file checks (.strata / .safetensors join .gguf, plus a
+# widened the model-file checks (.strata / .safetensors join .gguf, plus a
 # safetensors-index layout) and reworded the start message (FAMILY/MODEL) and
-# die(); the key handling, the HIP branch and the tune block are unchanged.
+# die(); v0.2.22..v0.2.24 did not touch the file at all. The key handling, the
+# HIP branch and the tune block are unchanged.
 # Upstream documents and forwards DRAFTING / DRAFT_VOCAB itself, and carries the
 # python_usable() probe for the bundled Python (issue #4309), both unchanged. The
 # fork carries upstream's lines otherwise and makes four changes:
