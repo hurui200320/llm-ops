@@ -1,0 +1,88 @@
+# 20261204 Image upgrade b12019 -> b12973
+
+The `full-rocm` image was refreshed from llama.cpp `b12019` (commit
+`1052f7e1d62611d328ccc65d38c77cd194ee59fc`, image digest
+`sha256:90a29d2e4aa18281d529ea17eb37ef57a4887d1b53bec48ee6df4703809bf75a`, local
+image created 2026-10-31) to `b12973` (commit
+`59b716523f1ba73be12a9f0f51eb4c072b7fa523`, image digest
+`sha256:e943df16c9eb174a3f8178d361c979e9a9a7435df949a17551f47a80deba9c28`, built
+2026-12-04T04:19:23Z). The range is 954 commits and spans the v1.0.0 and v1.1.0
+releases. No lane configuration changed: every llama.cpp lane still references
+the floating `ghcr.io/ggml-org/llama.cpp:full-rocm` tag.
+
+## Compatibility and risk review
+
+- All flags used by the lanes still exist at `b12973` with the same names,
+  defaults and semantics (verified in `common/arg.cpp` and `common/common.h`):
+  `--fit off`, `--cache-ram`, `--ctx-checkpoints`, `--checkpoint-min-step`,
+  `--no-cache-idle-slots`, `--no-kv-unified`, `--chat-template-file`, `--jinja`,
+  `--reasoning on --reasoning-preserve`, `--image-min/max-tokens`,
+  `--load-mode dio`, `--flash-attn on`, `--parallel`, `--split-mode layer`,
+  `--tensor-split`, `--main-gpu`, `--mmproj`, `-b/-ub` and `-lv 3`.
+  `--defrag-thold` was removed upstream; it was never used here and was already
+  disabled by default.
+- The new security defaults do not affect this deployment. http(s) media URLs
+  that resolve to private addresses are refused unless `--media-allow-private-urls`
+  is set; clients send base64/data URIs, so the flag is not set.
+  `--allow-unauthenticated-tools` only gates built-in tools and MCP, which are
+  not enabled. The CORS default stays `*`, the built-in UI stays enabled, and
+  GET `/props` and `/health` are unchanged.
+- No lossy optimization is enabled by default. FP8 KV cache is strictly opt-in
+  via `-ctk/-ctv f8_e4m3`, the MoE expert cache defaults to off
+  (`--moe-cache-mib 0`), and the HIP FA/MMQ paths accumulate in F32. The policy
+  in `AGENTS.md` is unaffected.
+- Behavior changes that matter here: context checkpoints are reference-counted
+  instead of deep copies (less RAM churn at 20 checkpoints); prompt-cache
+  restores retry after idle-slot cleanup and entries survive until a restore
+  succeeds; the slot scheduler was rewritten; Gemma 4 prompt processing gained
+  multi-sequence pruning; and `--load-mode dio` falls back to buffered I/O on
+  EIO. On gfx1100, Q4_K/Q5_K/Q6_K dense decode at 2-16 tokens now uses few-row
+  WMMA MMQ (affects the 31B QAT lane; the Q8_0 lanes keep their previous
+  dispatch), and maskless vision flash attention moved to the MMA kernel.
+- The ROCm base image is still `rocm/dev-ubuntu-24.04:7.2.1-complete`; upstream
+  now requires HIP >= 6.3. The FA/mmq template instances changed, so the first
+  container start after the pull recompiles comgr entries. The existing
+  `llm-ops-comgr-cache` volume handles this, at the cost of a slower first load.
+
+## Verification on 2026-12-04
+
+- System One latency (`openjev-q80-vision`): 200/200 valid decisions, p50
+  719.05 ms at 1K and 2416.52 ms at 4K, against 779.98 / 2514.65 ms on the
+  20261003 baseline. Details: `openjev/note.md`.
+- Synbad (`google-gemma-4-26b-a4b-q80-vision`): 12/13 in plain and 12/13 in
+  stream; the only failure is the documented harmless
+  `tools/octo-list-no-optional-args` default-value behavior.
+- Synbad (`google-gemma-4-31b-qat-q40-vision`): all four reasoning evals and
+  `tools/claude-dash` pass 10/10 in plain and stream. The two long-catalog
+  evals did not complete: non-streaming requests exceed the 300 s undici
+  response-header timeout (llama-server sends no headers before generation
+  ends), and streaming `tools/crush-list-files` sets `max_tokens: 60000`, whose
+  second run stayed in flight 5579 s with no measurable progress while the
+  container sat at its 32 GiB cap. That is a memory-pressure livelock (busy CPU,
+  continuous reclaim, no OOM), not a parsing error; the same evals pass on the
+  26B lane. Stopping the container recovers cleanly.
+- `openjev-q80-vision` is out of scope for synbad: the server answers
+  `501 This model is a decision model without text generation, use /v1/systemone`.
+- The synbad sweep (13 unrelated conversations in rapid succession) filled the
+  31B lane's 40 GiB saved-prompt budget and pinned its container at the 32 GiB
+  anonymous-memory cap (about 1.4 GiB swap, continuous reclaim, no OOM kill).
+  This matches the documented budget-over-cap behavior; production lanes keep
+  one conversation per slot.
+
+## Cache budget lowered to 28 GiB
+
+Both Gemma macros (`gemma4-26b-ctx-ckpt`, `gemma4-31b-ctx-ckpt`) were lowered
+from `--cache-ram 40960` to `--cache-ram 28672` MiB (28 GiB) on the same day,
+after the 31B sweep above demonstrated that a 40 GiB budget inside a 32 GiB
+container can thrash into an effective livelock instead of a gentle slowdown.
+The 28 GiB ceiling leaves about 4 GiB of the container cap for checkpoints,
+load staging and process overhead. Tradeoff: a full-length 256K conversation's
+saved state can now exceed the pool and be rejected ("exceeds cache size
+limit"), so older-history edits re-prefill sooner. `deploy/README.md` carries
+the current budget table; the model notes carry the lane-specific expectations.
+
+## Deferred
+
+- Long-context speed comparison for both Gemma lanes on `b12973` (longctx
+  suite at 20/40/60/85%) did not run; the GPUs were needed elsewhere. Tracked
+  in `TODO.md`.

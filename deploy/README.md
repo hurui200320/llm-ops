@@ -49,19 +49,21 @@ docker build \
 
 | Model family | Context per slot | Slots | Checkpoints per slot | Saved-prompt RAM limit |
 | --- | ---: | ---: | ---: | ---: |
-| Gemma 4 26B | 262144 | 2 | 20 | 40960 MiB |
-| Gemma 4 31B QAT | 262144 | 1 | 16 | 40960 MiB |
+| Gemma 4 26B | 262144 | 2 | 20 | 28672 MiB |
+| Gemma 4 31B QAT | 262144 | 1 | 16 | 28672 MiB |
 | OpenJev | 16384 | 8 | 0 | 0 MiB |
 
 OpenJev disables eager idle-slot RAM copies (`--no-cache-idle-slots`); its private
 slots still retain prefixes in VRAM, but saved-prompt caching is off
-(`--cache-ram 0`). The llama.cpp Gemma lanes share one 40960 MiB (40 GiB)
-saved-prompt budget, sized to hold a full-length 256K conversation's saved state
-(KV plus retained checkpoints). The budget is an LRU ceiling, not an allocation:
-states above it are rejected (logged as "exceeds cache size limit") and re-prefill
-on return, and states that do not fit in the 32 GiB RAM cap may sit in swap until
-a restore (see "Memory and cache tuning"). See the corresponding model notes for
-measured sizes, latency and the tradeoff for older-history edits.
+(`--cache-ram 0`). The llama.cpp Gemma lanes run with one 28672 MiB (28 GiB)
+saved-prompt budget inside each 32 GiB container, leaving about 4 GiB for
+checkpoints, load staging and process overhead. The budget is an LRU ceiling, not
+an allocation: states above it are rejected (logged as "exceeds cache size
+limit") and re-prefill on return. It was lowered from 40960 MiB (40 GiB) after a
+rapid multi-conversation sweep filled the container cap and thrashed
+(notes/llamacpp.md 20261204); a full-length conversation's saved state now trims
+earlier, so older-history edits can require more re-prefill. See the
+corresponding model notes for measured sizes, latency and the tradeoff.
 
 ## Memory and cache tuning
 

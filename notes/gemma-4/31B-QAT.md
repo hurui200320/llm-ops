@@ -109,3 +109,30 @@ Post-sync plain/streamed tool loops, JSON schema and vision passed (short image:
 Single synthetic runs on digest-pinned `b11312-0c1e57098`, not general quality
 benchmarks. VRAM: 100-ms peaks, GPU 0 (CPU x16) / GPU 1 (chipset x4). Container
 swap/OOM stayed zero; host swap increased and heavy desktop load remains untested.
+
+# 20261204 Image upgrade b12019 -> b12973
+
+The lane moved to llama.cpp `b12973` (full-rocm image digest
+`sha256:e943df16...`; upgrade record and compatibility review:
+[notes/llamacpp.md](../llamacpp.md)). Synbad results are partial:
+
+- Plain and stream: all four reasoning evals and `tools/claude-dash` pass 10/10.
+- Non-streaming `tools/crush-list-files` and `tools/multi-turn-tools` exceed the
+  300 s undici response-header timeout because llama-server sends no headers
+  before the generation ends. In streaming mode `tools/crush-list-files` sets
+  `max_tokens: 60000`; its second run stayed in flight for 5579 s with no
+  measurable eval progress while the container sat at its 32 GiB cap (98% CPU,
+  continuous reclaim), then was stopped. That is a memory-pressure livelock
+  (busy but not progressing), not a deadlock: no OOM kill occurred and stopping
+  the container released the memory immediately. The same evals pass on the 26B
+  lane, so the underlying parsing is fine.
+- The sweep (13 unrelated conversations in rapid succession) filled the 40 GiB
+  saved-prompt budget and pinned the container at its 32 GiB anonymous-memory
+  cap with about 1.4 GiB swap and continuous reclaim, matching the documented
+  budget-over-cap behavior. No OOM kill occurred.
+- The longctx sweep did not run on this build yet. When it does, the Q4_K
+  few-row WMMA decode path (new on gfx1100 in this range) is the one to compare
+  against the b11312-era rows.
+- After the sweep, both Gemma lanes' `--cache-ram` was lowered from 40960 to
+  28672 MiB (28 GiB) to keep the pool below the 32 GiB container cap; see
+  `notes/llamacpp.md` for the rationale and the older-history re-prefill tradeoff.

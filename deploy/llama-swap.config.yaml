@@ -119,15 +119,17 @@ macros:
   # Host-RAM checkpoints are separate from the saved-prompt --cache-ram budget.
   # Gemma's partial checkpoints save SWA state, not the global-attention cache.
   # The count is per slot; keep a bounded number to leave RAM for model loading.
+  # The budget stays below the 32 GiB container cap: 40960 MiB filled the cap and
+  # thrashed under a rapid multi-conversation sweep (notes/llamacpp.md 20261204).
   "gemma4-26b-ctx-ckpt": >
-    --cache-ram 40960
+    --cache-ram 28672
     --ctx-checkpoints 20
     --checkpoint-min-step 13107
 
   # 31B partial checkpoints are 800 MiB each, vs 200 MiB for 26B.
   # Sixteen checkpoints saved ~3 GiB of anonymous RAM with recent-edit reuse intact.
   "gemma4-31b-ctx-ckpt": >
-    --cache-ram 40960
+    --cache-ram 28672
     --ctx-checkpoints 16
     --checkpoint-min-step 13107
 

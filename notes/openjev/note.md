@@ -70,3 +70,22 @@ sizes, so choose using representative traffic, not a fixed workload crossover.
   state/prefix, and keep the model loaded. Benchmark synthetic screenshots before
   changing image budgets; smaller weights/models need separate accuracy checks.
   F16 KV stayed unchanged throughout.
+
+# 20261204 Image upgrade b12019 -> b12973
+
+The lane moved to llama.cpp `b12973` (full-rocm image digest
+`sha256:e943df16...`; upgrade record and compatibility review:
+[llamacpp.md](../llamacpp.md)). System One latency, 200 fresh requests per
+workload with 10 warmups on the deployed layer/256 config (text only, vision
+loaded, seed 42):
+
+| Workload | Input p50 | p50 | p95 | Previous p50 / p95 (b11374, 20261003) |
+| --- | ---: | ---: | ---: | ---: |
+| 1K | 1025 | 719.05 ms | 731.17 ms | 779.98 / 781.27 ms |
+| 4K | 4133 | 2416.52 ms | 2481.88 ms | 2514.65 / 2523.76 ms |
+
+All 200/200 responses per workload were the expected decision with zero errors.
+That is 7.8% and 3.9% faster at p50 than the b11374 baseline. A cold start
+through llama-swap took about 12 s. The synbad gate does not apply to this
+model: the server answers `501 This model is a decision model without text
+generation, use /v1/systemone`.

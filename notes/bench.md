@@ -8,9 +8,17 @@ time ./bench/run_synbad.sh
 
 No sign of llamacpp's bug. Parsing perfectly fine for both reasoning and tool call.
 
-`google-gemma-4-26b-a4b-q80-vision` and `google-gemma-4-31b-qat-q40-vision` failed at
-`tools/octo-list-no-optional-args` (both plain and streaming) because the test case
-expects no optional parameter, but this model adds a harmless default value for it.
+On llama.cpp `b12973` (2026-12-04, `full-rocm` image refresh; upgrade record:
+`notes/llamacpp.md`), `google-gemma-4-26b-a4b-q80-vision` passes 12/13 evals in both
+plain and streaming; the only failure is `tools/octo-list-no-optional-args`, where the
+test case expects no optional parameter but this model adds a harmless default value
+for it. `google-gemma-4-31b-qat-q40-vision` passes all four reasoning evals and
+`tools/claude-dash` 10/10 in both modes but does not complete `tools/crush-list-files`
+or `tools/multi-turn-tools`: non-streaming requests exceed the 300 s undici
+response-header timeout, and streaming `tools/crush-list-files` (`max_tokens: 60000`)
+keeps generating past 90 minutes on this model. `openjev-q80-vision` is out of scope
+for synbad: it is a decision model and the server returns 501 pointing to
+`/v1/systemone`.
 
 `qwen3.8-flash-next-iq3s` and `qwen3.8-flash-next-sc117-iq3s` (on Strata 0.2.22 with
 512k YaRN x2 context and INT8 KV cache) showed no serving-stack or parsing bugs for
