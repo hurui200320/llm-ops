@@ -134,5 +134,9 @@ The lane moved to llama.cpp `b12973` (full-rocm image digest
   few-row WMMA decode path (new on gfx1100 in this range) is the one to compare
   against the b11312-era rows.
 - After the sweep, both Gemma lanes' `--cache-ram` was lowered from 40960 to
-  28672 MiB (28 GiB) to keep the pool below the 32 GiB container cap; see
-  `notes/llamacpp.md` for the rationale and the older-history re-prefill tradeoff.
+  28672 MiB (28 GiB). A repeat of the stock synbad run on that setting passed the
+  plain phase 12/13 (only the known `tools/octo-list-no-optional-args` failure)
+  but the streaming `tools/crush-list-files` trigger still pinned the container
+  at its 32 GiB cap (1.8 GiB swap, ~270k reclaim events, 98% CPU), so the budget
+  was lowered again to 26624 MiB (26 GiB); see `notes/llamacpp.md` for the
+  rationale and the older-history re-prefill tradeoff.

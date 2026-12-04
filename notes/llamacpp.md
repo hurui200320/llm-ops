@@ -52,15 +52,15 @@ the floating `ghcr.io/ggml-org/llama.cpp:full-rocm` tag.
 - Synbad (`google-gemma-4-26b-a4b-q80-vision`): 12/13 in plain and 12/13 in
   stream; the only failure is the documented harmless
   `tools/octo-list-no-optional-args` default-value behavior.
-- Synbad (`google-gemma-4-31b-qat-q40-vision`): all four reasoning evals and
-  `tools/claude-dash` pass 10/10 in plain and stream. The two long-catalog
-  evals did not complete: non-streaming requests exceed the 300 s undici
-  response-header timeout (llama-server sends no headers before generation
-  ends), and streaming `tools/crush-list-files` sets `max_tokens: 60000`, whose
-  second run stayed in flight 5579 s with no measurable progress while the
-  container sat at its 32 GiB cap. That is a memory-pressure livelock (busy CPU,
-  continuous reclaim, no OOM), not a parsing error; the same evals pass on the
-  26B lane. Stopping the container recovers cleanly.
+- Synbad (`google-gemma-4-31b-qat-q40-vision`): the first run left the two
+  long-catalog evals incomplete — non-streaming requests exceeded the 300 s
+  undici response-header timeout, and streaming `tools/crush-list-files`
+  (`max_tokens: 60000`) stayed in flight 5579 s at the container's 32 GiB cap
+  (memory-pressure livelock: busy CPU, continuous reclaim, no OOM). A repeat on
+  the 28 GiB budget passed the plain phase 12/13 (only the known
+  `tools/octo-list-no-optional-args` failure) but the streaming trigger still
+  pinned the cap. The same evals pass on the 26B lane; stopping the container
+  recovers cleanly.
 - `openjev-q80-vision` is out of scope for synbad: the server answers
   `501 This model is a decision model without text generation, use /v1/systemone`.
 - The synbad sweep (13 unrelated conversations in rapid succession) filled the
@@ -69,17 +69,21 @@ the floating `ghcr.io/ggml-org/llama.cpp:full-rocm` tag.
   This matches the documented budget-over-cap behavior; production lanes keep
   one conversation per slot.
 
-## Cache budget lowered to 28 GiB
+## Cache budget lowered to 26 GiB
 
 Both Gemma macros (`gemma4-26b-ctx-ckpt`, `gemma4-31b-ctx-ckpt`) were lowered
-from `--cache-ram 40960` to `--cache-ram 28672` MiB (28 GiB) on the same day,
-after the 31B sweep above demonstrated that a 40 GiB budget inside a 32 GiB
-container can thrash into an effective livelock instead of a gentle slowdown.
-The 28 GiB ceiling leaves about 4 GiB of the container cap for checkpoints,
-load staging and process overhead. Tradeoff: a full-length 256K conversation's
-saved state can now exceed the pool and be rejected ("exceeds cache size
-limit"), so older-history edits re-prefill sooner. `deploy/README.md` carries
-the current budget table; the model notes carry the lane-specific expectations.
+from `--cache-ram 40960` (40 GiB) to `28672` MiB (28 GiB) on the same day, after
+the 31B sweep above demonstrated that a 40 GiB budget inside a 32 GiB container
+can thrash into an effective livelock. A repeat of the stock synbad run on the
+28 GiB setting then passed the plain phase 12/13 (only the known
+`tools/octo-list-no-optional-args` failure) but still pinned the container at the
+32 GiB cap during the streaming trigger (1.8 GiB swap, about 270k reclaim
+events, 98% CPU), so the budget was lowered again to `26624` MiB (26 GiB),
+leaving about 6 GiB of the cap for checkpoints, load staging and process
+overhead. Tradeoff: a full-length 256K conversation's saved state can now exceed
+the pool and be rejected ("exceeds cache size limit"), so older-history edits
+re-prefill sooner. `deploy/README.md` carries the current budget table; the model
+notes carry the lane-specific expectations.
 
 ## Deferred
 

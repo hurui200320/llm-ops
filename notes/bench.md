@@ -12,11 +12,13 @@ On llama.cpp `b12973` (2026-12-04, `full-rocm` image refresh; upgrade record:
 `notes/llamacpp.md`), `google-gemma-4-26b-a4b-q80-vision` passes 12/13 evals in both
 plain and streaming; the only failure is `tools/octo-list-no-optional-args`, where the
 test case expects no optional parameter but this model adds a harmless default value
-for it. `google-gemma-4-31b-qat-q40-vision` passes all four reasoning evals and
-`tools/claude-dash` 10/10 in both modes but does not complete `tools/crush-list-files`
-or `tools/multi-turn-tools`: non-streaming requests exceed the 300 s undici
-response-header timeout, and streaming `tools/crush-list-files` (`max_tokens: 60000`)
-keeps generating past 90 minutes on this model. `openjev-q80-vision` is out of scope
+for it. `google-gemma-4-31b-qat-q40-vision` passes the plain phase 12/13; the only
+failure is the same `tools/octo-list-no-optional-args` behavior. Streaming
+`tools/crush-list-files` (`max_tokens: 60000`) can generate for over an hour on
+this model, and it still pinned the container at its 32 GiB memory cap even with
+a 28 GiB saved-prompt budget; that budget is now 26 GiB (`notes/llamacpp.md`).
+Non-streaming requests are bounded by Node's 300 s response-header timeout when
+generation runs long. `openjev-q80-vision` is out of scope
 for synbad: it is a decision model and the server returns 501 pointing to
 `/v1/systemone`.
 

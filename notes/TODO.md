@@ -4,7 +4,7 @@
 + Longctx re-run on llama.cpp `b12973` for both Gemma lanes (upgrade landed
   20261204, notes/llamacpp.md): compare 20-85% pp/tg with the b11312-era rows in
   notes/bench.md; watch the 31B tg (new Q4_K few-row WMMA decode) and the memory
-  pressure of the 28 GiB cache budget (lowered 20261204) during multi-rep sweeps.
+  pressure of the 26 GiB cache budget (lowered 20261204) during multi-rep sweeps.
 + `bench/run_synbad.sh` reports "all models passed" even when synbad exits 0
   after eval failures (observed with `openjev-q80-vision`, 0/13 and the 501
   decision-model error). Check synbad's exit-code semantics and make the wrapper
