@@ -625,3 +625,94 @@ models:
       responseHeader: 0
       tlsHandshake: 10
       idleConn: 90
+
+
+  # Qwen4-35B-A3B on the q4-lite shape engine — the one shape engine this repo's image build stages
+  # (deploy/strata/README.md, "Qwen4 lanes"). Basic bring-up parameters: setup plans placement and expert
+  # residency itself, owns the context config (512K, no YaRN: the model is trained to 1M) and steps the KV
+  # format down if a start needs it. The model folder is flat: shard 1, shard 2 and mmproj beside each other.
+  # Shard 2 IS the PLE n-gram table (Q8_0, 21.76 GB, byte-identical across Unsloth's UD-Q6/UD-Q8 folders), the
+  # TODO's "ngram Q8_0" — upstream's --ple applies to .strata builds only and warns it does not apply here.
+  # MTP is this family's only drafter (DFlash2 is Flash-Next-only); setup builds its runtime (mtp-rt, 923 MiB)
+  # at install from the pinned public repo by range requests.
+  "qwen4-35b-a3b-ud-q8kxl":
+    name: "Qwen4 35B A3B UD-Q8_K_XL"
+    description: "512K ctx (trained 1M, no YaRN), q4-lite engine on 2x7900XTX, MTP, PLE Q8_0 (shard 2), vision 8192/1024 tok"
+    cmd: |
+      ${docker-server-strata-rocm}
+        -v /mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b:/data
+        -e FAMILY=qwen4-35b-a3b
+        -e MODEL=UD-Q8_K_XL
+        -e CONTEXT=512k
+        -e GPUS=0,1
+        -e PARALLEL=1
+        -e MODEL_PATH=/models/strata/unsloth-qwen4-35b-a3b
+        -e CHAT_TEMPLATE_PATH=/templates/qwen4/35B-A3B-chat-template-fixed.jinja
+        -e VISION_TOKENS=8192
+        -e VISION_MIN_TOKENS=1024
+        -e DRAFTING=mtp
+        -e STRATA_SET="kv=int8"
+        ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x
+    cmdStop: docker stop -t 120 ${MODEL_ID}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    healthCheckTimeout: 600
+    concurrencyLimit: 20
+    # Both Qwen4 lanes serve the build's family+quant id (model_key of UD-Q8_K_XL, lowercased), not the file or
+    # folder name, so the strict name check (0.2.22+) needs the same rewrite as the Flash-Next lanes.
+    useModelName: qwen4-35b-a3b-ud-q8_k_xl
+    capabilities:
+      in: [text, image]
+      out: [text]
+      tools: true
+      context: 524288
+      disableAuto: true
+    timeouts:
+      connect: 30
+      keepalive: 30
+      # the first start builds the trunk view and pack; pp is slow on streamed experts
+      responseHeader: 0
+      tlsHandshake: 10
+      idleConn: 90
+
+
+  # SC117's abliterated transplant of the same Unsloth UD-Q8_K_XL set: same engine, same settings, own /data tree
+  # and model folder. The own-folder installer matches shard 2 under its quant's name (#7881) and any
+  # mmproj-*.gguf, but not the "abliterated" infix, so the SC117 folder's shards carry the UD-Q8_K_XL names; the
+  # folder README records the SC117 source and the weights are the abliterated ones (notes/qwen4/35B-A3B.md).
+  "qwen4-35b-a3b-sc117-ud-q8kxl":
+    name: "Qwen4 35B A3B SC117 UD-Q8_K_XL (abliterated)"
+    description: "512K ctx (trained 1M, no YaRN), q4-lite engine on 2x7900XTX, uncensored, MTP, PLE Q8_0 (shard 2), vision 8192/1024 tok"
+    cmd: |
+      ${docker-server-strata-rocm}
+        -v /mnt/unenc-xfs/strata/sc117-qwen4-35b-a3b:/data
+        -e FAMILY=qwen4-35b-a3b
+        -e MODEL=UD-Q8_K_XL
+        -e CONTEXT=512k
+        -e GPUS=0,1
+        -e PARALLEL=1
+        -e MODEL_PATH=/models/strata/sc117-qwen4-35b-a3b
+        -e CHAT_TEMPLATE_PATH=/templates/qwen4/35B-A3B-chat-template-fixed.jinja
+        -e VISION_TOKENS=8192
+        -e VISION_MIN_TOKENS=1024
+        -e DRAFTING=mtp
+        -e STRATA_SET="kv=int8"
+        ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x
+    cmdStop: docker stop -t 120 ${MODEL_ID}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    healthCheckTimeout: 600
+    concurrencyLimit: 20
+    useModelName: qwen4-35b-a3b-ud-q8_k_xl
+    capabilities:
+      in: [text, image]
+      out: [text]
+      tools: true
+      context: 524288
+      disableAuto: true
+    timeouts:
+      connect: 30
+      keepalive: 30
+      responseHeader: 0
+      tlsHandshake: 10
+      idleConn: 90

@@ -11,8 +11,9 @@ name: strata-image
 #      engine is byte-identical to what upstream puts in its own images;
 #   2. builds the image with upstream's tools/docker/build.sh from the same tag, and smoke-tests it in-image.
 #
-# The result is what an upstream 0.2.28-rocm-gfx110x build assembles: the released package and the Terminal from the
-# same tag, no local deviations.
+# The result is what an upstream 0.2.28-rocm-gfx110x build assembles — the released package and the Terminal from the
+# same tag — plus one deliberate addition: the signed feed's Qwen4 shape engine (strata-q4-lite 0.1.74.1) is staged
+# with --shape-engine so the Qwen4-35B-A3B lanes can run on it; no other shape engine is staged.
 # (History: v0.2.11 needed one build-context patch — upstream fix 5d37280d, which makes tools/docker/build.sh stage
 # the metal/tools/ sources its own package_terminal.py copies; v0.2.12 contains it. 0.2.14's docker/ then changed on
 # its own: the image no longer carries llama.cpp — the Terminal vendors gguf-py — but the same release left
@@ -22,8 +23,9 @@ name: strata-image
 # deploy/strata/patches/0.2.15-libatomic-verify.patch: its verify gate (packaging/binary_deps.py) had dropped
 # libatomic.so.1 from the "OS base" list while the 0.1.60 package needed it from the OS. 0.2.16's packages bundle
 # libatomic.so.1 (tools/packaging/notices/libatomic.txt), so that patch is gone. 0.2.19's fetch-engines.py also
-# downloads the feed's hy4/inkling2 shape packages into shapes/ subfolders of the fetch output; nothing stages them
-# — the build step passes only --engine, the image stays a plain qwen-engine image.)
+# downloads the feed's shape packages (hy4/inkling2/ling32/q4_lite) into shapes/ subfolders of the fetch output;
+# only the Qwen4 q4_lite package is staged — the build step passes it with --shape-engine, so the image stays the
+# Qwen engine plus that one shape engine.)
 # Until 2026-11-04 the workflow also compiled a gfx110x `strata-dsv41` DeepSeek engine into the image with the
 # TheRock ROCm wheels; the DeepSeek lane moved to Project Maya that day (notes/maya.md 20261104) and the build was
 # removed — the record: notes/strata.md 20261104; 0.2.14 removed the dsv41 engine sources from upstream's repo.)
@@ -62,9 +64,10 @@ env:
   # expert-pool stall report dumps per-thread stacks (SIGUSR2 + backtrace) and /proc thread states (evidence
   # for the 20261121 watchdog stall, should it recur). Ling's absorbed-MLA kernels, the Inkling elastic VRAM
   # guard and the Ling 16-KiB zstd reader path are other models' paths; #7884 is strata-q4-lite-only (Qwen4
-  # elastic KV on gfx1030, fixed in the feed's q4-lite 0.1.74.1 packages) and q4-lite is not staged. The
-  # engine sources gained iq_kernels/moe_fused_iq/prefill/generate.cpp work after the 0.1.73 package was cut,
-  # but it is dormant here — the feed still ships the 0.2.25 build until the next engine bump. Nothing
+  # elastic KV on gfx1030, fixed in the feed's q4-lite 0.1.74.1 packages) and q4-lite 0.1.74.1 is staged
+  # (Q4LITE_VERSION below). The engine sources gained iq_kernels/moe_fused_iq/prefill/generate.cpp work
+  # after the 0.1.73 package was cut, but it is dormant here — the feed still ships the 0.2.25 build until
+  # the next engine bump. Nothing
   # default-on changed for gfx1100 (gfx11_extra.hpp byte-identical; the only new tuning table in the range is
   # gfx1151-hipblaslt-100401). DFlash2 still refuses beside --pipeline-windows, so the lanes stay MTP. --kv
   # auto keeps FP16 on AMD, and the lanes pin kv=int8 in STRATA_SET anyway. build.sh and fetch-engines.py are
@@ -72,7 +75,8 @@ env:
   # LOOP env block and a DRAFTING doc note in 0.2.28 (sha256 2ffd5b5e…): the fork carries it (DRAFTING Auto
   # never downloads a drafter at a start; the lanes pin mtp). fetch-engines.py output gained optional
   # ling32/q4_lite columns (the gate's cut -f1/-f3 parsing is unaffected) and the fetch also pulls the feed's
-  # ling32 0.1.73 and q4-lite 0.1.74.1 shape packages into pkgs/shapes/ — nothing stages them.
+  # ling32 0.1.73 and q4-lite 0.1.74.1 shape packages into pkgs/shapes/ — only q4_lite is staged (the build
+  # step's --shape-engine); ling32 is not.
   STRATA_REF: v0.2.28
   # The RELEASE that carries the signed feed; the Qwen engine package it names may be an asset of an older
   # release (fetch-engines.py follows the feed's absolute URL). 0.2.28's feed (sequence 147) lists the 0.1.73
@@ -81,14 +85,19 @@ env:
   # installed). The feed's Ed25519 signature and the package (size, SHA-256, manifest hash, every file) are
   # verified below. The feed also lists the strata-hy4 0.1.67 (from the v0.2.21 release), strata-inkling 0.1.73,
   # strata-ling32 0.1.73 and strata-q4-lite 0.1.74.1 shape engines for this flavor, and fetch-engines.py
-  # downloads them into pkgs/shapes/ as well — they are NOT staged into the image (the build step passes only
-  # --engine). The engine folder name changes (0.1.72 → 0.1.73), so each lane runs one setup pass (packs and
-  # the MTP layer are reused). hipBLASLt is expected unchanged — the gate below re-checks hipBLASLt 100200 +
+  # downloads them into pkgs/shapes/ as well — only strata-q4-lite 0.1.74.1 is staged into the image
+  # (--shape-engine, gated by the pin below); the other three are not. The engine folder name changes
+  # (0.1.72 → 0.1.73), so each lane runs one setup pass (packs and the MTP layer are reused). hipBLASLt is
+  # expected unchanged — the gate below re-checks hipBLASLt 100200 +
   # the tuning table (the feed does not name the version, so CI is the arbiter; the 0.2.25–0.2.28 notes name
   # no re-tune).
   ENGINE_RELEASE: v0.2.28
   # hipBLASLt version the package's gfx1100 tuning table must match (BUILD.json hipblaslt_version).
   HIPBLASLT_TABLE_VERSION: "100200"
+  # The Qwen4-35B-A3B shape engine (strata-q4-lite) staged beside the Strata engine, from the same signed feed.
+  # 0.1.74.1 is the feed's package for this flavor: it carries the #7884 long-chat fix (Qwen4 elastic KV on
+  # gfx1030; the HIP path here is unaffected) and replaces the 0.1.74 the 0.2.26 notes name.
+  Q4LITE_VERSION: "0.1.74.1"
 
 permissions:
   contents: read
@@ -148,6 +157,9 @@ jobs:
           [ "$flavor" = "rocm-gfx110x" ] || { echo "unexpected fetch output: $line" >&2; exit 1; }
           [ -f "$folder/engine-component.json" ] || { echo "no package folder in: $line" >&2; exit 1; }
           echo "PKG_DIR=$PWD/$folder" >> "$GITHUB_ENV"
+          q4_manifest="$(find pkgs/shapes/q4_lite -maxdepth 2 -name engine-component.json | head -1)"
+          [ -n "$q4_manifest" ] || { echo "the fetch produced no q4_lite shape package" >&2; exit 1; }
+          echo "Q4_PKG_DIR=$PWD/$(dirname "$q4_manifest")" >> "$GITHUB_ENV"
 
       - name: "Gate: the package is the release's rx7900 engine and its gfx1100 tuning table"
         env:
@@ -192,6 +204,31 @@ jobs:
             echo "ENGINE_MANIFEST_SHA=$(sha256sum "$PKG_DIR/engine-component.json" | cut -d' ' -f1)"
           } >> "$GITHUB_ENV"
 
+      - name: "Gate: the q4-lite shape engine is the feed's pinned Qwen4 package"
+        run: |
+          set -euo pipefail
+          python3 - "$Q4_PKG_DIR" <<'PY'
+          import json, os, pathlib, sys
+
+          pkg = pathlib.Path(sys.argv[1])
+          m = json.loads((pkg / "engine-component.json").read_text(encoding="utf-8"))
+          assert m.get("id") == "strata-q4-lite", f"id {m.get('id')!r}"
+          assert m.get("shape") == "q4_lite", f"shape {m.get('shape')!r}"
+          assert m.get("platform") == "linux-x86_64", f"platform {m.get('platform')!r}"
+          assert m.get("backend") == "hip", f"backend {m.get('backend')!r}"
+          assert m.get("variant") == "rx7900", f"variant {m.get('variant')!r}"
+          assert "gfx1100" in (m.get("archs") or []), f"archs {m.get('archs')!r} do not cover gfx1100"
+          want = os.environ["Q4LITE_VERSION"]
+          assert m.get("version") == want, f"version {m.get('version')!r} != pinned {want}"
+          build_file = pkg / "BUILD.json"
+          if build_file.is_file():
+              build = json.loads(build_file.read_text(encoding="utf-8"))
+              assert build.get("version") in (None, want), (
+                  f"BUILD.json version {build.get('version')!r} != pinned {want}")
+          print(f"shape package OK: {m['id']} {m['version']} shape={m['shape']} archs={m['archs']}")
+          PY
+          echo "Q4LITE_MANIFEST_SHA=$(sha256sum "$Q4_PKG_DIR/engine-component.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
       - name: Build the image from the engine package (nothing else is compiled)
         run: |
           set -euo pipefail
@@ -199,12 +236,14 @@ jobs:
           # 0.2.14 layout move forgot; worked around from 0.2.14.1 to 0.2.16 by pre-staging the folder into an
           # explicit --ctx context, first seen as our CI run 43801311873; fixed upstream in v0.2.17). build.sh
           # assembles its own temporary context when --ctx is not given, so this stays a plain upstream build;
-          # the --shape-engine flag (in since v0.2.19) is unused (no shape engine is staged).
-          strata/tools/docker/build.sh --flavor hip --engine "$PKG_DIR" --repo strata \
+          # --shape-engine (in since v0.2.19) stages the gated q4-lite package at shapes/q4_lite/engine/<pkg>, which
+          # upstream's Dockerfile verifies exactly like the Strata engine (signature, every-file hash, binary deps,
+          # ldd) and installs at /opt/strata/components/shapes/q4_lite/.
+          strata/tools/docker/build.sh --flavor hip --engine "$PKG_DIR" --shape-engine "$Q4_PKG_DIR" --repo strata \
             --version "$IMAGE_VERSION" --tag "$IMAGE:$IMAGE_TAG"
           docker image inspect "$IMAGE:$IMAGE_TAG" --format 'built {{.RepoTags}} {{.Size}} bytes'
 
-      - name: In-image smoke test (Terminal, component inventory)
+      - name: In-image smoke test (Terminal, component inventory, q4-lite)
         run: |
           set -euo pipefail
           docker run --rm --entrypoint /opt/strata/terminal/bin/strata "$IMAGE:$IMAGE_TAG" --version
@@ -234,6 +273,16 @@ jobs:
           assert data.get("engine", {}).get("version") == version, (
               f"the resolved engine says {data.get('engine')!r}, not {version}")
           print("component inventory OK")
+          PY
+          docker run --rm --entrypoint /bin/sh "$IMAGE:$IMAGE_TAG" \
+            -c 'cat /opt/strata/components/shapes/q4_lite/engine/*/engine-component.json' > q4lite-staged.json
+          python3 - q4lite-staged.json "$Q4LITE_VERSION" <<'PY'
+          import json, sys
+
+          m = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert m.get("id") == "strata-q4-lite" and m.get("shape") == "q4_lite", m
+          assert m.get("version") == sys.argv[2], f"{m.get('version')!r} != {sys.argv[2]}"
+          print("q4-lite staged in the image:", m["version"])
           PY
 
       - name: Record the entrypoint fork drift (re-apply the fork on every image bump)
@@ -278,4 +327,5 @@ jobs:
             echo "- image: \`${IMAGE}:${IMAGE_TAG:-?}\` (version label \`${IMAGE_VERSION:-?}\`, pushed: ${PUSHED})"
             echo "- Strata sources \`${STRATA_REF}\` (${STRATA_COMMIT:-?})"
             echo "- release \`${ENGINE_RELEASE}\`: engine package ${PKG_VERSION:-?}, manifest sha256 \`${ENGINE_MANIFEST_SHA:-?}\`"
+            echo "- q4-lite shape engine ${Q4LITE_VERSION:-?}, manifest sha256 \`${Q4LITE_MANIFEST_SHA:-?}\`"
           } >> "$GITHUB_STEP_SUMMARY"
