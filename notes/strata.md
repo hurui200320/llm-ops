@@ -769,3 +769,57 @@ With `maya-ds4` serving the ISTA set faster on every axis ([notes/maya.md](maya.
   **3,342.6** / tg **70.85**, accept 0.686/0.665 — vs 0.2.22's 2,923.2/74.20 and 3,017.1/72.30: 60% pp −0.9%,
   tg +0.8%; 85% pp +10.8%, tg −2.0% — **no regression** (decode within the ±2% neutral band, 85% prefill faster;
   per-rep pp/tg 2,473.7/74.10, 3,318.1/75.50, 3,297.6/71.50, 3,387.5/70.20).
+
+# 20261205 Upgrade to 0.2.28 (Terminal 0.2.28 / Control 0.1.75.0, engine stays 0.1.73) — downloads round, no engine change for the lanes
+
+- **Pins (0.2.28)**: `ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x`, digest
+  `sha256:9929c6530bc720b2c0c7bae62e8edde284717f4624e2a460c849a9ad2d52130b` (1,602,044,959 B in CI, run `47502884052`,
+  job `145620637854`, repo commit `05f4a258`), built from upstream `v0.2.28` commit
+  `e654c31512de7dce66cd767c210ffb28d8e26fb9` (Terminal 0.2.28 / Control `0.1.75.0`; the in-image
+  `strata --version` reports `0.2.28 (build 0.1.75.0)`). Feed sequence **147**; the Qwen engine package is
+  **unchanged from 0.2.24**: `strata-engine-0.1.73-linux-x86_64-hip-rx7900.tar.gz` (277,724,395 B, sha256
+  `710a34c2…`, manifest `772f9afd…`, `build_id 5fc48465d8f7+rocm`, 594 files, 1,166,784,925 B installed), still an
+  asset of the **v0.2.25** release, which the workflow's `ENGINE_RELEASE` resolves through the feed. hipBLASLt table
+  byte-identical (`1bb8cd2e…`, 26 rows, version `100200`) — the gate passed without a pin change. Upstream
+  `tools/docker/entrypoint.sh` changed (`ce022f87…` → `2ffd5b5e…`): the Qwen4-only `LOOP` env block and a DRAFTING
+  doc note (Auto uses a drafter already in `/data` and never downloads at a start); the fork carried both and
+  re-applied its four changes (5 diff hunks: header, the API_KEY doc line, the template+vision block, the key
+  handling, the warning). `build.sh`, `fetch-engines.py` and `package_terminal.py` unchanged; the fetch still pulls
+  the feed's hy4 0.1.67 / inkling2 0.1.73 / ling32 0.1.73 / q4-lite 0.1.74.1 shape packages into `pkgs/shapes/`
+  (nothing stages them).
+- **Range**: 0.2.27 was pinned and built (run `47501037127`) but never deployed; 0.2.27 and 0.2.28 are both
+  downloads/UX rounds with **no Linux-AMD engine change** (0.2.25 added Ling-3.2-Air and moved every engine to
+  0.1.73; 0.2.26 added Qwen4-35B-A3B with `strata-q4-lite` 0.1.74; #7884's q4-lite 0.1.74.1 long-chat fix — Qwen4
+  elastic KV on gfx1030 — is feed-delivered and not staged), so the deployed jump is **0.2.24 → 0.2.28** and the
+  engine delta is the 0.1.72 → 0.1.73 diagnostics round recorded at 20261203. The engine sources carry
+  `iq_kernels.cu` / `moe_fused_iq.cu` / `prefill/kernels.cu` / `fused_gr.cu` / `generate.cpp` work that postdates
+  the 0.1.73 package cut — dormant here; it ships with the next engine bump (re-check the DFlash2 /
+  `--pipeline-windows` refusal then; the TODO item stands).
+- **Rollout (2026-12-05)**: host checkout pulled `05f4a25` (llama-swap's `-watch-config` hot-reloaded the lane tags
+  to the 0.2.28 image, no restart); `docker pull` from ghcr.io worked directly, digest matched CI. In-image
+  inventory: `strata 0.2.28 (build 0.1.75.0)`, engine `0.1.73 linux-x86_64-hip`, `usable: true`, no problems;
+  entrypoint sha256 `2ffd5b5e…` matches upstream v0.2.28. One setup pass per lane (the `0.1.72` run settings named
+  the old engine folder and were dropped — 0.2.28's "settings tuned on an older engine" re-check path; packs/MTP
+  reused; setup warned the vision budget applies on the next start). Lane starts: vision budget re-applied
+  (`max_tokens=8192, min_tokens=1024`), warm starts ~50 s. Placement identical to 0.2.24 (same engine binary):
+  vanilla **7,829 (14.20 GiB) + 6,994 (14.02 GiB) = 14,823** slots, RAM copy 24.05 GiB, lend 2,847, MTP
+  1,348 MiB + 212.9 MiB packed head, 1,762/1,124 MiB free; SC117 **7,776 (14.11 GiB) + 6,994 (13.95 GiB) =
+  14,770**, RAM copy 24.22 GiB, 1,764/1,124 MiB free; `prefill gemm: hipBLASLt tuning enabled (26 rows, gfx1100,
+  version 100200)` and both gfx11 default suites (24 exact + 11 matrix-core, HC-Q8 on) on every start; no
+  `paused the GPU` or watchdog lines. Graceful stop 3.0 s (vanilla) / 2.6 s (SC117).
+- **Verification**: 10/10 llama-swap gates on both lanes — chat SMOKE-OK, `/props` n_ctx 524288 (`build_info:
+  Strata 0.1.73`), declared bool tool arg (`include_forecast: true` as JSON bool), multi-turn tool result, `:npt`
+  alias, vision red/blue through the own reader (1,093 prompt tokens on the 1024-px test image), #5883 write_file
+  repro kept whole (`</parameter>`, `</function>`, `<tail-marker/>`), #4754 `.5` → JSON `0.5`, own-Origin 200 /
+  foreign-Origin 403 (lane-direct), strict-model gate (a catalog-like wrong name 404s; both aliases pass through
+  `useModelName`). In-image focused parser/tool set (39 modules, with the v0.2.28 tree's `serve/test_*.py`,
+  `fixtures`, `tests/data` and `qwen4_intake_fixtures` mounted): **274/274 OK**. Full serve discover with the same
+  mounts: **2,703 tests, 91 skipped, 2 failures + 115 errors — all environment-only**: the qwen4 / ling32 / inkling
+  e2e suites without their shape engines (28 + 24 + 12 + 11 + 10 + 8 + 4 + 3 + 2 + …), the repo-only
+  `test_strata_tokenizer` / `make_profile` imports, the app `Monitor.tsx`, the Intel server module and 3 test-module
+  import errors; zero on the Flash-Next serve/parser paths.
+- **Longctx spot (262144, `--out-pct 10`, 60/85%, 2 reps, vanilla)**: 60% pp **3,221.7** / tg **73.35**, 85% pp
+  **3,299.1** / tg **71.95**, accept 0.682/0.691 — vs 0.2.24's 2,895.9/74.80 and 3,342.6/70.85: 60% pp +11.3%,
+  decode −1.9%; 85% pp −1.3%, decode +1.6%, i.e. run-to-run variance on the same engine binary, **no regression**
+  (per-rep pp/tg 3,192.0/72.70, 3,251.3/74.00, 3,259.4/72.80, 3,338.8/71.10). No first-request watchdog stall;
+  the calibration prefills (48.0 s / 67.3 s) were clean.
