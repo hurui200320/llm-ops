@@ -359,8 +359,8 @@ method and the when-to-use-what: notes/uncensored.md):
 - **Plain requests are untouched**: the server injects `--ablate FILE --ablate-default off` from the config's
   `"ablate"` key (the file must exist at start, else the switch stays hidden), and a request without the field
   never carries the projection - its engine line and its answer are the same as without a direction file.
-- **`<model-id>:ablation`** (per-lane `filters.setParamsByID` in `deploy/llama-swap.config.yaml`, the `:npt`
-  pattern) adds `"ablate": true` to any JSON body - OpenAI, Anthropic and Maya's model API all read it, and the
+- **`<model-id>:ablation`** (per-lane `filters.setParamsByID` in `deploy/llama-swap.config.yaml`) adds
+  `"ablate": true` to any JSON body - OpenAI, Anthropic and Maya's model API all read it, and the
   maya server never validates the body's `model` field. The engine line then carries `GEN ablate=1`
   (`INFO ablate=1 ablate_default=0` at load).
 - The dashboard's Models-page switch (`ablate.default`) stays off; the alias is the only activation path.

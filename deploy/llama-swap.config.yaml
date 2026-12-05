@@ -247,13 +247,6 @@ models:
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
     concurrencyLimit: 5
-    filters:
-      # :npt alias strips historical <think> blocks via per-request
-      # chat_template_kwargs. Base ID keeps the preserve default.
-      setParamsByID:
-        "${MODEL_ID}:npt":
-          chat_template_kwargs:
-            preserve_thinking: false
     timeouts:
       connect: 30
       keepalive: 30
@@ -287,13 +280,6 @@ models:
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
     concurrencyLimit: 5
-    filters:
-      # :npt alias strips historical <think> blocks via per-request
-      # chat_template_kwargs. Base ID keeps the preserve default.
-      setParamsByID:
-        "${MODEL_ID}:npt":
-          chat_template_kwargs:
-            preserve_thinking: false
     timeouts:
       connect: 30
       keepalive: 30
@@ -409,14 +395,6 @@ models:
       tools: true
       context: 524288
       disableAuto: true
-    filters:
-      # Qwen3.8-style templates honour preserve_thinking, so chat_template_kwargs
-      # filters work 1:1 with the llama.cpp models above. Verify once against the
-      # pack's template (an unused kwarg is a no-op, not an error).
-      setParamsByID:
-        "${MODEL_ID}:npt":
-          chat_template_kwargs:
-            preserve_thinking: false
     timeouts:
       connect: 30
       keepalive: 30
@@ -462,12 +440,6 @@ models:
       tools: true
       context: 524288
       disableAuto: true
-    filters:
-      # Same pack template as vanilla (9,993 chars); the :npt alias is identical.
-      setParamsByID:
-        "${MODEL_ID}:npt":
-          chat_template_kwargs:
-            preserve_thinking: false
     timeouts:
       connect: 30
       keepalive: 30

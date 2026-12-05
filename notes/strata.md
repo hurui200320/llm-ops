@@ -823,3 +823,22 @@ With `maya-ds4` serving the ISTA set faster on every axis ([notes/maya.md](maya.
   decode −1.9%; 85% pp −1.3%, decode +1.6%, i.e. run-to-run variance on the same engine binary, **no regression**
   (per-rep pp/tg 3,192.0/72.70, 3,251.3/74.00, 3,259.4/72.80, 3,338.8/71.10). No first-request watchdog stall;
   the calibration prefills (48.0 s / 67.3 s) were clean.
+
+# 20261205 Drop the `:npt` alias from the deployment
+
+Removed the `<model-id>:npt` alias (`filters.setParamsByID` injecting
+`chat_template_kwargs: {preserve_thinking: false}`) from all four lanes that carried it: the two Gemma 4 lanes
+(26B A4B and 31B QAT, llama.cpp) and both Qwen3.8 Flash-Next lanes (Strata). It was an opt-in way to strip
+historical thinking from the rendered prompt and was never used in practice.
+
+- Gemma 4 lanes: the alias worked. `--reasoning-preserve` makes llama.cpp pass `preserve_thinking: true` through
+  its template-caps path, and a per-request `chat_template_kwargs` value overrides it (`common/chat.cpp` applies
+  the caps first, then merges the request kwargs). It was removed as unused, not as broken.
+- Strata lanes: the alias was already dead. `preserve_thinking` is silently dropped by Strata's OpenAI request
+  path (the 20261121 finding, re-checked on 0.2.22), so it changed neither the prompt nor `prompt_tokens`. The
+  `deploy/strata/README.md` line claiming the alias suppressed thinking via `enable_thinking` was wrong: the
+  config only ever injected `preserve_thinking`.
+
+The per-lane `filters` blocks are gone from `deploy/llama-swap.config.yaml`; the `:npt` step was removed from the
+`deploy/strata/README.md` template-update checklist, and `deploy/maya/README.md` no longer cites the alias as the
+`setParamsByID` example (the GLM lane's `:ablation` alias is unrelated and stays).

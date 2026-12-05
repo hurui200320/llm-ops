@@ -32,7 +32,7 @@ auto` no longer downloads a drafter at a start; the lanes pin `mtp`, which fetch
 data trees). On the serve side, Claude Code's
 per-request `x-anthropic-billing-header` stamp is pinned llama.cpp-style, so agent prompts keep their
 conversation-cache reuse past the first 16K; `preserve_thinking` is still silently dropped by the OpenAI path (the
-0.2.17 `:npt` finding, [notes/strata.md](../../notes/strata.md) 20261121, re-checked on 0.2.22). The layer split
+0.2.17 finding, [notes/strata.md](../../notes/strata.md) 20261121, re-checked on 0.2.22). The layer split
 still trims each card's dense weights (#4522) and cuts long prompts into equal ≥5,400/6,144-token pieces.
 Hy4-Flash's, Inkling's, Ling's and Qwen4's shape engines live in the signed feed but are **not** staged into this
 image.
@@ -336,10 +336,10 @@ Updating the template: run `templates/fetch-templates.sh` (it re-syncs the fetch
 regenerates the `-fixed.jinja` serving copies), commit both, `git pull` in `/mnt/unenc-xfs/llm-ops`,
 then restart the lane. Nothing is repacked and no GGUF is re-downloaded. A start that runs setup
 (fresh pack, repack) serves the GGUF's template once (the fork warns only when no pack exists yet);
-the next start installs the repo copy. After a template change on a Qwen lane, verify a short chat, a
-declared tool call and the `:npt` alias. (`:npt` suppresses per-request thinking via `enable_thinking`, but its
-`preserve_thinking` — stripping historical thinking — is silently dropped by Strata's OpenAI request path,
-0.2.16–0.2.22 alike; recorded in [notes/strata.md](../../notes/strata.md) 20261121.)
+the next start installs the repo copy. After a template change on a Qwen lane, verify a short chat and a
+declared tool call. (`preserve_thinking` — stripping historical thinking via `chat_template_kwargs` — is silently
+dropped by Strata's OpenAI request path, 0.2.16–0.2.22 alike; recorded in
+[notes/strata.md](../../notes/strata.md) 20261121.)
 
 ## Vision token budget
 
