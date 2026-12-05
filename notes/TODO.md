@@ -21,5 +21,5 @@
   notes/deepseek/v41f1017.md 20261203.
 + Bench GLM with ablation alias? Also remove the derisked lane bench result
   + speed, tool call, reasoning, coding
-+ Qwen4 35B A3B on strata? Or Q8_0 on llamacpp?
++ Qwen4 35B A3B on strata? Model: unsloth Q8_0 and kv cache int8, 512K context with vision
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata?
