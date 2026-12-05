@@ -22,6 +22,8 @@ entries=(
     "qwen3.8/Flash-Next-chat-template.jinja|https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/chat_template.jinja"
     "openjev/chat-template.jinja|https://huggingface.co/openjev/openjev/resolve/main/chat_template.jinja"
     "glm-5.3-flash/chat-template.jinja|https://huggingface.co/zai-org/GLM-5.3-Flash/resolve/main/chat_template.jinja"
+    # Qwen4 has no root-level chat_template.jinja: the compatibility copy sits under tokenizer-compat/.
+    "qwen4/35B-A3B-chat-template.jinja|https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/main/tokenizer-compat/chat_template.jinja"
 )
 
 curl_args=(-fsSL --retry 3 --connect-timeout 15 --max-time 120)
@@ -74,6 +76,7 @@ done
 # that the lanes point CHAT_TEMPLATE_PATH at (deploy/llama-swap.config.yaml).
 fixed_sources=(
     "qwen3.8/Flash-Next-chat-template.jinja"
+    "qwen4/35B-A3B-chat-template.jinja"
 )
 for dest in "${fixed_sources[@]}"; do
     src="$SCRIPT_DIR/$dest"
