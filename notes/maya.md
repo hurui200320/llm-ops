@@ -845,12 +845,106 @@ enumerated below.
 - **Explicitly rejected**: `MAYA_DS4_MOE_LATE_PART` (the one new DS knob that changes answers - its sums add in
   another order) is not screened and not adopted; the owner declined it outright.
 
-## Pending: image build and verification
+## Verification (2026-12-06, production lanes + tune trees)
 
-The repo-side bump is done; the image build is a manual workflow dispatch
-(`ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100`). Once it is pushed, the lanes move over and this entry gets
-the numbers: the 7/7 functional gates on all three lanes (the 4K picture gate included, GLM plain and through
-`:ablation`), the canonical answer probes (DS `a68ac5c2...`, GLM `9eec69b5...` with `MAYA_GLM_SAME_ANSWERS`), the
-one-shot 512k ladder against the 1.1.92 table (20261203), cold starts, slot survival and reserves, and the
-same-bits knob screen listed in [notes/TODO.md](TODO.md) (adopt winners into the lane configs). The `deploy/`
-READMEs' "measured on" paragraphs are refreshed with the new results then.
+- **Image**: CI run `47533957983` / job `145717127170` (success) pushed
+  `ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100`, digest
+  `sha256:91508b3f2a553392c9d8695f8b05a8c7191e68faa6ad4339b7eef5bf82e40021` (30,227,025,491 B). In-image checks on
+  the pulled digest: `tools/stamps.py verify` OK for `maya,maya-ds4,maya-qwen4moe` + vision (src `6b6c6e78...`),
+  the `.venv` imports OK, `maya-qwen4moe --version` prints the attribution notice.
+- **Production gates through llama-swap, all on 1.2.0**: 7/7 on every lane (the 6/6 `gate.py` family + the 4K
+  picture gate), GLM plain and through the `:ablation` alias: 4K `prompt_tokens` 1,146 on both DS lanes and
+  10,579 on GLM (the canonical counts, no downscale). Cold starts 24.3 s (DS, clean re-measure; the first attempt
+  read 80.5 s because it included the qwen3.8 lane's llama-swap swap-out), 27.1 s (abiray), 51.2 s (GLM; 1.1.92:
+  46.0 s). Reserves read honest: GLM `vram-late` 224/224 beside 1200/650, zero `glm stall:` lines, int8 latent
+  cache, `rl2b4` take-two kernels on both cards, the MTP block on CUDA1. The DS gate starts inherited a stale
+  `late` of 64 MiB in the pack (written by the pre-upgrade 23:21 session that never reached long context), so
+  they kept only 1,628/1,618 MiB free; the ladder wrote 416 and the control start kept 2,064/2,058 - the #1026
+  mechanism working as designed.
+- **Slots across the bump** (ABI still `0.1.27`, no repack): the main DS lane kept 1 conversation (0.01 GB) and
+  restored the 4K gate's 1,145-token conversation in 0.0 s (1 new token to read); GLM kept 1 (0.24 GB); the
+  abiray lane kept 1 - the 4K gate's - and removed 22 as "not this model's or incomplete", the 7-day TTL reaching
+  their late-November mtimes (the same mechanism the main lane showed at 1.1.92), not an identity break.
+- **One-shot 512k ladder (2026-12-06 00:17-00:51, `ab120_point.sh` / `glm120_point.sh` b120 r1 on the tune
+  trees, `run_longctx --ctx 524288 --in-pcts 40,85 --out-pct 1 --reps 1`, `cache_n 0`)**:
+
+  | Lane / level | 1.1.92 (20261203) | 1.2.0 r1 | 1.1.92 same-hour control | Verdict |
+  | --- | ---: | ---: | ---: | --- |
+  | **DS** pp 40 % | 1,243.6 | 1,259.3 | 1,275.4 | parity (-1.3 % vs control, +1.3 % vs the 20261203 draw) |
+  | **DS** tg 40 % | 25.7 | 26.1 | 25.6 | inside the 25.0-26.5 band |
+  | **DS** pp 85 % | 1,181.2 | 1,143.8 | 1,176.5 | **-2.8 % vs the same-hour control**, below the 1.1.84 1,152-1,177 spread; still above the >= 1,000 target |
+  | **DS** tg 85 % | 26.4 | 26.1 | 26.7 | inside the 25.7-27.4 band |
+  | **GLM** pp 40 % | 968.9 | 964.4 | not run | parity (inside the 943-978 band) |
+  | **GLM** tg 40 % | 17.3 | 16.7 | not run | low end of the 16.3-18.8 band; acceptance 0.7666 vs 0.766 |
+  | **GLM** pp 85 % | 974.5 | 979.0 | not run | parity |
+  | **GLM** tg 85 % | 18.0 | 17.5 | not run | inside the band; acceptance 0.7670 vs 0.744 |
+
+  **Answer identity**: DS `a68ac5c2bd8e79637e5f9f4d6abab917` on both b120 and the b92 control; GLM
+  `9eec69b560915a75683f4dec57416e92` - the canonical hashes. The 1.1.74 -> 1.1.84 DS prefill regression carries
+  over as recorded; the new pp 85 % dip against the same-hour control is small and not addressed by the
+  same-bits screen (tracked in [notes/TODO.md](TODO.md)).
+- **Same-bits knob screen: inconclusive on this host, nothing adopted.** The full 52K screen (HC_FUSE=2, HC_MSN,
+  KV_ONE, KV_ONE+FIN_FOLD, ROUTE_WARP, X_EARLY, PUB_FOLD, ROUTER_ROWS=2, AR2_DECODE, AR2_DECODE+AR_POST) ran
+  00:54-02:00 under sustained load; the end controls drifted -5.5 % pp / -3.1 % tg and one control's own three pp
+  reps fell 1,125 -> 981 t/s, while the DS probe hash flipped with wall-clock adjacency (`50e9af4a` for c0a/h2,
+  `63cc0a7d` for xe/pf, canonical elsewhere) although the two controls' GPU expert placements were identical
+  (2,397/2,066). A lean paired re-run (tg52 only, controls at both ends, 15 s gaps, 5 min cool-down) reproduced
+  the problem: controls 25.70 / 23.50 (-8.6 %), and the tg52 probe's 5 reps are warm-up-dominated (each run
+  climbs from ~17 to ~30 t/s at a different rep), so `mean(last 4)` mainly measures where the warm-up jump lands.
+  `MAYA_GLM_WIN_KDA_FUSED` (the only same-bits GLM knob) was flat - 20.48 vs 20.43 / 20.25 - with canonical
+  answers. The screen's harness deficiency led to the content-locked re-run recorded below (20261206); the
+  candidates were not adopted on that evidence.
+
+# 20261206 Same-bits knob screen, content-locked: DS KV_ONE+FIN_FOLD adopted, GLM KDA_FUSED stays off
+
+The 1.2.0 same-bits screen left open in the 20261205 entry was re-run on the quiet host. The first attempts' speed
+numbers were content-confounded: the DS CPU-lane reduction is thread-scheduling nondeterministic, so greedy
+continuations flip at low-confidence boundaries, and the different tokens route to different experts (71 % of the
+DS experts on the CPU lane), moving decode speed by 3-8 % between identical configs. A content-locked probe - the
+same 52K prefix followed by a request whose 256 greedy tokens are fixed by construction (a counting list, and a
+verbatim prose copy) - restored reproducibility: all 26 DS screen/confirmation runs produced one completion hash
+per run, the six identical controls spanned 33.30-33.58 t/s, and within-run sd fell to 0.17-0.56 t/s.
+
+- **DS**: `MAYA_DS4_KV_ONE=1` + `MAYA_DS4_FIN_FOLD=1` won the screen (+1.6 % tg at 52K; KV_ONE alone +0.9 %) and
+  were confirmed in five interleaved pairs (+1.19/+1.49/+2.10 % on the counting probe, +1.50/+2.09 % on the prose
+  copy), pp flat. Adopted in both DS lane configs. HC_FUSE=2 alone regressed -3.1 %; KV_ONE alone (+0.9 %),
+  HC_FUSE+MSN, ROUTE_WARP, X_EARLY, PUB_FOLD, ROUTER_ROWS=2, AR2_DECODE and AR_POST were within ±0.9 % and stay
+  off. Details: [notes/deepseek/v41f1017.md](deepseek/v41f1017.md) 20261206.
+- **GLM**: `MAYA_GLM_WIN_KDA_FUSED=1` is flat/mixed in warm-state content-locked pairs (40.70/40.70 vs
+  41.23/40.48 t/s), canonical answers; it stays off. Details: [notes/glm/5.3-flash.md](glm/5.3-flash.md) 20261206.
+- The DS lanes' config change is in the repo (`deploy/maya/configs/dsv41f1017-iq2xxs{,-abiray}/`); the 1.2.0 image
+  itself is unchanged. The first screens' numbers (20261205 entry) are superseded by this run.
+
+# 20261206 Maya 1.2.1 upgrade: Qwen4-engine-only release, GLM/DS sources byte-identical
+
+Upgrading the pin to `v1.2.1` (commit `6c46c34f4727059e2f9c5d4bf624ae567ce100f9`, 24 commits over `v1.2.0`). The
+release is entirely `maya-qwen4moe` work - Qwen4-35B-A3B speed on NVIDIA/AMD/CPU (every layer on the device, fused
+decode launches, batched prompt reading, AMD matrix-core kernels, AVX-512/AVX2 CPU expert kernels with NUMA
+placement, `--drafting auto` measured on the server's first requests), the new Intel Arc SYCL backend, and #1559
+(a start that does not fit moves the experts down a tier - RAM, then SSD - instead of dying with
+`q4g_ctx: out of memory`). Upstream's headline "nothing changes for the other models" holds in the diff:
+`src/maya*` and `src/ds4*` are untouched, so no production-lane behavior changes.
+
+- **Integration points verified unchanged before the bump** (v1.2.0..v1.2.1 diff): `setup.py` (llama.cpp pin
+  `3cf03257...` and `PY_PACKAGES` - the workflow gate passes as-is), `compile_engine_hip`'s cmake configure line
+  (the `cmake/qwen4moe.cmake` changes are SYCL/test-only under `MAYA_QWEN4MOE`: the Arc XMX compile split, the
+  Windows SYCL runtime dll set, a test timeout), `tools/hip/` gfx1100 tables, `tools/stamps.py` (our fork stays
+  compatible), `tools/iq_pack.py` and `tools/ds4/` (no pack repack), the upstream `entrypoint.sh`,
+  `tools/vision/`, `serve/glm5_chat_template.jinja`, and `serve/server.py`'s `chat_template_path()` (the GLM
+  template mount stays valid). `serve/server.py`'s only change adds the `MAYA_Q4_DRAFT_IDS` env for
+  `qwen4moe`-family configs running `--drafting auto` (inert on our lanes). `maya.py`'s changes are setup-path
+  only (the Intel model picker, the qwen4 fit wording, `Q4S.engine_args`'s gpu-list argument). Session ABI
+  `project(maya VERSION 0.1.27)` unchanged - the slots survive. No config-schema migrations for maya/maya-ds4:
+  the three repo lane configs load as-is.
+- **No lossy optimization in the range for `maya`/`maya-ds4`**: their sources did not change at all. The
+  qwen4moe binary's new GPU fast kernels are default-on only where upstream verified them against the CPU
+  reference ("the exact path ... matches the CPU's answers on the real model", backed by the new
+  `tests/qwen4moe/` parity suites); the standing Qwen4 GPU 8-bit-KV default caveat (the future-lane gate in
+  [notes/TODO.md](TODO.md)) is unchanged from 1.2.0.
+- **Inert on these lanes**: every new knob is a `MAYA_Q4_*` (the GPU fast-kernel switches `MAYA_Q4_GPU_*`,
+  `MAYA_Q4_CPU_LANE`/`_CPU_PROF`, the slot/snapshot set, `MAYA_Q4_DRAFT_IDS`), plus the Intel Arc SYCL work and
+  the qwen4 CPU NUMA placement. The DS prefill regression (1.1.74 -> 1.1.84) carries over unchanged - no #1252
+  follow-up landed in the range.
+- **Deployment**: `MAYA_REF: v1.2.1` in `.github/workflows/maya-image.yml`; the three
+  `deploy/llama-swap.config.yaml` lanes and the README pins move to `1.2.1-rocm-gfx1100` in the same change.
+  Image build, digest, and verification record follow once CI pushes the image.

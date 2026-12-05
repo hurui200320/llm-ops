@@ -1,7 +1,7 @@
 # Maya (AMD / HIP) deployment
 
-The Maya image is **our own build** (pushed by the workflow, tag `1.2.0-rocm-gfx1100`), made by
-[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.0`
+The Maya image is **our own build** (pushed by the workflow, tag `1.2.1-rocm-gfx1100`), made by
+[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.1`
 with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`), its **Qwen4-35B-A3B
 engine** (`maya-qwen4moe`) and the **GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
 inside AMD's ROCm `7.2.1` dev container, plus
@@ -16,13 +16,13 @@ model (or uses files you already have), builds its pack and serves. Historical c
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100` (Maya `v1.2.0`, GLM + DeepSeek + Qwen4 engines,
+Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.1-rocm-gfx1100` (Maya `v1.2.1`, GLM + DeepSeek + Qwen4 engines,
 `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
 [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
 | --- | --- |
-| Maya source | `mw00/project-maya` tag `v1.2.0` |
+| Maya source | `mw00/project-maya` tag `v1.2.1` |
 | llama.cpp | commit `3cf03257f219afbe7334045ff7c6a06ac68c627d` (maya's `setup.py` pin; gated by the workflow) |
 | Base image (build + runtime) | `docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete` |
 | GPU arch | `gfx1100` only |
@@ -59,10 +59,10 @@ docker run -d --name maya --init --restart unless-stopped \
   -v /mnt/unenc-xfs/models/maya/<shard folder>:/data/model:ro \
   -e PACK_BUILD=1 \
   -e PORT=8080 -e GPU=0 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100
+  ghcr.io/hurui200320/llm-ops-maya:1.2.1-rocm-gfx1100
 ```
 
-`1.2.0-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
+`1.2.1-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
 
 - One **data tree per model** (the strata pattern): `/mnt/unenc-xfs/maya/<model name>` holds everything the lane
   derives — the pack, the vision tower, the installed configs (`/data/config/`) — so lanes never share state. The
@@ -117,7 +117,7 @@ docker run -d --name maya-setup --init --rm \
   --ulimit memlock=-1:-1 --shm-size 2g \
   -v /mnt/unenc-xfs/maya/<model name>:/data \
   -e GPU=0 -e CONTEXT=262144 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100 \
+  ghcr.io/hurui200320/llm-ops-maya:1.2.1-rocm-gfx1100 \
   --setup --backend hip --yes --no-start \
   --model glm-maya-s --gguf-dir /data/models/GLM-5.3-Flash-Maya-S \
   --host 0.0.0.0 --port 8080
@@ -138,7 +138,7 @@ docker logs -f maya-setup    # wait for the setup to finish, then it exits
 ### Serve
 
 ```sh
-docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100
+docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.1-rocm-gfx1100
 ```
 
 With no arguments the entrypoint serves the newest `/data/config/maya-*-hip.json` (`--backend hip --config … --host
@@ -210,9 +210,10 @@ DeepSeek lanes' configs are `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.js
 quant) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json` (Abiray's uncensored re-quant of the
 same set) - identical engine settings in both: 512k, `--ssd-cache 36
 --reserve-mib 1664 --suffix-draft 0`, env `DS4_INDEX_TC=1 DS4_CHUNK_GFX11=16384 DS4_RING_MB=128 DS4_HC_STREAM=1
-DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_SLOT_KEEP=1
-MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ (rationale, tuning
-arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203, the abiray lane: 20261112).
+DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_KV_ONE=1 MAYA_DS4_FIN_FOLD=1
+MAYA_DS4_SLOT_KEEP=1 MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ
+(rationale, tuning arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203/20261206, the abiray
+lane: 20261112).
 
 The engine knobs on that lane, in one line each (they exist only as engine environment, not config keys):
 
@@ -224,6 +225,8 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 | `DS4_HC_STREAM=1` | keeps the hybrid-cache mix/split on the layer's own stream (HIP defaults to a side stream): +4 % tg, bit-identical math |
 | `DS4_HC_MIX_SPLIT=2` | one launch for a window's hc_mix + hc_split on the side stream (exact, load-checked) |
 | `DS4_ROUTE_FUSE=1` | a decoded token's router gate and the next layer's guess in one launch (exact, load-checked): the largest single tg gain of the decode fusions |
+| `MAYA_DS4_KV_ONE=1` | one decode window's attention core copies the ring's rows out, finishes the window's new KV rows (norm, rotation, rounding) and writes them back into the ring in one launch instead of three (bit-exact; a DSpark block keeps its ring as it was). Screened 2026-12-06: +0.85 % tg at 52K alone |
+| `MAYA_DS4_FIN_FOLD=1` | the attention output's finish (its inverse rotation) in the few-queries sparse-attention kernel, each block its own head's vector, and with `MAYA_DS4_KV_ONE=1` also q's rotation in extra blocks of that launch: two launches fewer a layer, bit-exact. With KV_ONE: **+1.6 % tg at 52K** in the content-locked screen, confirmed +1.2-2.1 % in three counting pairs and +1.5/2.1 % in two prose-copy pairs, pp flat; adopted 2026-12-06 ([notes/deepseek/v41f1017.md](../../notes/deepseek/v41f1017.md) 20261206) |
 | `MAYA_DS4_EG_LATE=1` | a one-chunk prompt's layers start before all its Engram rows are read (each Engram layer waits for its own table; same rows, same bits): short one-chunk pp +2.4-5.9 % at ~4-16K tokens (largest when the rows come cold from the SSD), long-prompt pp neutral at 40/85 % of 512k, 7/7 gates; screened and adopted 2026-12-03 ([notes/deepseek/v41f1017.md](../../notes/deepseek/v41f1017.md) 20261203) |
 | `MAYA_DS4_SLOT_KEEP=1` | conversation slots: a conversation another request takes the model from is set aside (state + compressed KV) instead of dropped, so switching back reads only its new tokens; it persists across engine runs in `<pack>/slots` (the engine writes the RAM slots there at QUIT, so a llama-swap stop/restart reads on from them) |
 | `MAYA_DS4_SLOT_CAP=8` | conversations kept in RAM (engine default 4); past it the least recently used spills to the slot folder and is read back from there |
@@ -272,38 +275,41 @@ the same need with off = 100% vanilla. Record: [notes/glm/5.3-flash.md](../../no
 Kept slots: the session identity carries the session ABI (`engine=0.1.27`) and the pack files' sizes (GLM:
 `index.txt`, `dense.bin`, `native_experts.txt`; DS: `ds4.txt`/`engram.bin`/`tensors.txt` + the shard sizes), so an
 engine bump alone keeps the conversations but a pack rebuild clears them. Slots also expire after 7 days unused
-(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7): the 1.1.92 bump kept the main DS lane 1 conversation /
-0.01 GB (4 more aged past the TTL; the restored one was the 4K gate's), GLM 1 / 0.24 GB (the 10,578-token 4K
-conversation, restored from disk in 1.1 s) and the abiray lane 23 / 1.12 GB, and the aged conversations
-re-prefill on return. Records: [notes/maya.md](../../notes/maya.md) 20261107/20261111/20261123/20261128/20261203.
+(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7): the 1.2.0 bump kept the main DS lane 1 conversation /
+0.01 GB and restored the 4K gate's 1,145-token conversation in 0.0 s (1 new token to read), GLM 1 / 0.24 GB, and
+the abiray lane 1 (the 4K gate's) with 22 aged past the TTL (their late-November mtimes); the aged conversations
+re-prefill on return. The 1.1.92 bump's state (main DS 1 plus 4 aged, GLM 1, abiray 23 / 1.12 GB) is its record.
+Records: [notes/maya.md](../../notes/maya.md) 20261107-20261206.
 
-Measured on the deployed config (2026-12-03, Maya 1.1.92): the 1.1.92 bump was verified with the 7/7 functional
+Measured on the deployed config (2026-12-06, Maya 1.2.0): the 1.2.0 bump was verified with the 7/7 functional
 gates on all three maya lanes plus the `:ablation` alias on the GLM lane (6/6 + 4K plain and through the alias;
 chat, tool call, `reasoning_effort: none`, primes, fenced code, 420x420 and 3840x2160 pictures): 4K
 `prompt_tokens` 10,579 on the GLM lane plain and through the alias (the 137x77 grid, no downscale) and 1,146 on
-both DS lanes (the canonical count for the deterministic gate image). Cold starts 24 / 46 / 23 s (DS / GLM /
+both DS lanes (the canonical count for the deterministic gate image). Cold starts 24 / 51 / 27 s (DS / GLM /
 abiray). Live configs clean, no entrypoint diff lines. Slots kept across the bump (see above). Reserves read
-honest: DS `late` 416/416, GLM 224/224 beside 1200/650 (free-with-loaded 1436/872); the GLM engine log shows zero
-`glm stall:` lines, int8 KV and the `rl2b4` take-two kernels on both cards. Vision budgets unchanged (1140 DS,
-12288 + the 4711 MiB footprint GLM). One-shot 512k ladder on the tune trees (`cache_n 0`,
-`--in-pcts 40,85 --out-pct 1 --reps 1`; the 1.1.84 arms as baseline): **DS** pp 1,243.6 / 1,181.2, tg 25.7 / 26.4
-(pp +3.0 % / +0.9 % of the 1.1.84 means, inside the recorded spread; tg inside the bands); **GLM** pp 968.9 /
-974.5, tg 17.3 / 18.0, acceptance 0.766 / 0.744 (parity; 85 % pp -1.0 %, tg acceptance-led inside the 16.3-18.8
-band). Answer identity: DS byte-identical to the canonical `a68ac5c2...` hash, GLM to `9eec69b5...`
-(`MAYA_GLM_SAME_ANSWERS` on; the #1347 tier fix did not re-word the probe). The 1.1.84 DS prefill regression
-carries over unchanged (no #1252 follow-up through 1.1.92; 85 % pp 1,181 still clears the >= 1000 t/s target -
-tracked in [notes/TODO.md](../../notes/TODO.md)). The release's headline here is the GLM tier-scheduling fix
-(#1347: no extra demotion per boundary for a draining spare; decode up where part of the model is in RAM) and
-the 1.1.92 GLM state fixes (a verify window stopped inside a drafting step commits only its verified rows; a
-reset drops the snapshot past the reused prefix), plus the startup-race fix (#1466). Also active: #1272 (DS takes
-back a kept conversation after a stopped read) and #1375 (no redundant routing-table zeroing at startup). Inert on
-these lanes (checked in the upstream diff): the CUDA-only DSA one-call indexer kernels, `MAYA_LINK_PICK` (#1256,
-ik2/mm3 pairs), `MAYA_DS4_PEER_VMM` (#1238, TP2/BAR1), the Windows pinning work, and all Hy4-Flash / maya-ling /
-maya-ik2 / Intel-arc / EXL3 changes. Earlier bump records (1.1.53-1.1.84: the 1.1.61 RDNA3 expert-unpack prefill
-gain, the 1.1.67 GLM expert-tier correctness fix this `MAYA_GLM_RAM_GB=36` lane relies on, the 1.1.70 DS
-picture-turn restore points and GLM pinned bounce, the 1.1.74 #1026 VRAM-reserve honesty + #860 drafting-stall
-fix, the 1.1.84 RDNA warp sums / int8-latent loads and its DS prefill regression, and the interleaved A/Bs at each
-step): [notes/maya.md](../../notes/maya.md) 20261104-20261203.
+honest: GLM 224/224 beside 1200/650; the GLM engine log shows zero `glm stall:` lines, int8 KV and the `rl2b4`
+take-two kernels on both cards. Vision budgets unchanged (1140 DS, 12288 + the 4711 MiB footprint GLM). One-shot
+512k ladder on the tune trees (`cache_n 0`, `--in-pcts 40,85 --out-pct 1 --reps 1`; 1.1.92 as the baseline):
+**DS** pp 1,259.3 / 1,143.8, tg 26.1 / 26.1 (a same-hour 1.1.92 control read pp 1,275.4 / 1,176.5, tg 25.6 /
+26.7, so pp 40 % is -1.3 % and pp 85 % -2.8 % against the control; tg inside the bands); **GLM** pp 964.4 / 979.0,
+tg 16.7 / 17.5, acceptance 0.767 / 0.767 (parity; tg 40 % at the low end of the 16.3-18.8 band). Answer identity:
+DS byte-identical to the canonical `a68ac5c2...` hash, GLM to `9eec69b5...` (`MAYA_GLM_SAME_ANSWERS` on). The
+1.1.84 DS prefill regression carries over, plus a small further pp 85 % dip against the same-hour control (both
+tracked in [notes/TODO.md](../../notes/TODO.md); 1,144 still clears the >= 1000 t/s target). The release's
+headline here is the Qwen4-35B-A3B engine now built into the image (no lane uses it yet) and the kept
+1.1.93/1.1.94 behavior fixes (#1286 GLM late close, #1392 DS thinking re-close, #1412 GLM tool-markup guard,
+#1477 DS NUMA reader pinning - a no-op on this single-node host) plus the DS/GLM fixes (#1382 staging-buffer
+order, #1421 pool serialization, #1334 picture-conversation reuse, the #1475 family). The same-bits knob screen
+(HC_FUSE/HC_MSN/KV_ONE/FIN_FOLD/ROUTE_WARP/X_EARLY/PUB_FOLD/ROUTER_ROWS/AR2_DECODE/AR_POST, GLM KDA_FUSED)
+first failed its own controls: control drift, a warm-up-dominated tg52 probe, and a DS speed signal that moved
+with the nondeterministic greedy continuation rather than the knob. A content-locked re-screen on the quiet host
+adopted KV_ONE+FIN_FOLD for the DS lanes (+1.6 % decode at 52K, confirmed +1.2-2.1 % in five interleaved pairs on
+digit and prose content, pp flat) and left the rest off (HC_FUSE=2 alone -3.1 %; the others within +-0.9 %;
+GLM KDA_FUSED flat/mixed). Records: [notes/deepseek/v41f1017.md](../../notes/deepseek/v41f1017.md) 20261206 and
+[notes/glm/5.3-flash.md](../../notes/glm/5.3-flash.md) 20261206. Inert on these lanes (checked in the upstream
+diff): the Intel Arc/WSL2 and Hy4/Ling/ik2 work, the sm_80+ tensor-core and EXL3 kernel speed-ups,
+`MAYA_DS4_PIPE` (needs `--tp 1`), the helper link modes (#1275/#1278), and the CMake CUDA-arch default (#1241).
+Earlier bump records (1.1.53-1.1.92): [notes/maya.md](../../notes/maya.md) 20261104-20261205.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
 every rep, acceptance 0.760 / 0.788; auto split [0,24) / [24,45)+MTP, int8 KV, 16K chunks, **min free VRAM
@@ -407,14 +413,14 @@ Operational notes:
 On a machine with Docker and ~40 GB free (the ROCm SDK, the compile and the image), e.g. fedora-tuf:
 
 ```sh
-git clone --depth 1 --branch v1.2.0 https://github.com/mw00/project-maya.git maya   # next to this repo
+git clone --depth 1 --branch v1.2.1 https://github.com/mw00/project-maya.git maya   # next to this repo
 docker build -f deploy/maya/Dockerfile \
   --build-arg BASE_IMAGE=docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete \
   --build-arg ROCM_VERSION=7.2.1 \
   --build-arg LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d \
   --build-arg HIP_ARCH=gfx1100 \
   --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe \
-  --build-arg MAYA_REV=v1.2.0 \
+  --build-arg MAYA_REV=v1.2.1 \
   --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -t llm-ops-maya:local .
 ```

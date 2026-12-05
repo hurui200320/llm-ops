@@ -76,11 +76,11 @@ time ./bench/run_longctx.sh
   + 40%: pp 3374.40 t/s  tg 70.85 t/s  accept_rate 0.6721
   + 60%: pp 3409.80 t/s  tg 68.70 t/s  accept_rate 0.6892
   + 85%: pp 3322.85 t/s  tg 66.35 t/s  accept_rate 0.7153
-+ `dsv41f1017-iq2xxs`, 512k, maya 1.1.53
-  + 20%: pp 1262.80 t/s  tg 26.10 t/s
-  + 40%: pp 1288.95 t/s  tg 26.05 t/s
-  + 60%: pp 1229.25 t/s  tg 26.50 t/s
-  + 85%: pp 1150.25 t/s  tg 25.95 t/s
++ `dsv41f1017-iq2xxs`, 512k, maya 1.2.0
+  + 20%: pp 1303.40 t/s  tg 26.20 t/s
+  + 40%: pp 1320.60 t/s  tg 26.65 t/s
+  + 60%: pp 1268.35 t/s  tg 26.30 t/s
+  + 85%: pp 1185.35 t/s  tg 25.85 t/s
 + `dsv41f1017-iq2xxs-abiray`, 512k, maya 1.1.60
   + 20%: pp 1344.55 t/s  tg 25.80 t/s
   + 40%: pp 1357.05 t/s  tg 25.25 t/s

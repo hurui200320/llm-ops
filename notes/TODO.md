@@ -18,14 +18,10 @@
   build 1.1.84 with 79bd6658 (the #1252 commit) reverted and re-run `ab84_point.sh b84 r1` against a stock
   b84 point, or report upstream with the numbers. Record: notes/maya.md 20261128. The 20261203 DS knob screen
   (P-only 8-thread lane = 16-thread pp at 52K; affinity/job scheduling neutral) leaves #1252 as the suspect:
-  notes/deepseek/v41f1017.md 20261203.
+  notes/deepseek/v41f1017.md 20261203. 1.2.0 adds a small further pp 85 % dip against a same-hour 1.1.92
+  control (1,143.8 vs 1,176.5 t/s, -2.8 %; pp 40 % -1.3 %), notes/maya.md 20261206 - re-check with 2-3 reps
+  before chasing.
 + Bench GLM with ablation alias? Also remove the derisked lane bench result
   + speed, tool call, reasoning, coding
-+ Screen the Maya 1.2.0 same-bits knobs on the tune trees once the 1.2.0 image is up (nothing answer-affecting is
-  in scope; `MAYA_GLM_SAME_ANSWERS` stays on): DS `MAYA_DS4_HC_MSN MAYA_DS4_KV_ONE MAYA_DS4_FIN_FOLD
-  MAYA_DS4_ATTN_PF MAYA_DS4_LATE_POST MAYA_DS4_AR_POST DS4_ROUTE_WARP MAYA_DS4_X_EARLY DS4_PUB_FOLD
-  DS4_ROUTER_ROWS=2`, GLM `MAYA_GLM_WIN_SCRATCH_16 MAYA_GLM_WIN_FETCH_BATCH(+_OVERLAP) MAYA_GLM_WIN_KDA_FUSED
-  MAYA_GLM_CPU_PIN_1S MAYA_GLM_X3_OVERSUB`; 52K, 3 cold reps, adopt winners into the lane configs. Record:
-  notes/maya.md 20261205.
 + Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache int8, 512K context with vision and MTP
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
