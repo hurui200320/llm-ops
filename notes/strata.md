@@ -842,3 +842,19 @@ historical thinking from the rendered prompt and was never used in practice.
 The per-lane `filters` blocks are gone from `deploy/llama-swap.config.yaml`; the `:npt` step was removed from the
 `deploy/strata/README.md` template-update checklist, and `deploy/maya/README.md` no longer cites the alias as the
 `setParamsByID` example (the GLM lane's `:ablation` alias is unrelated and stays).
+
+# 20261205 0.2.28 image rebuild: q4-lite shape engine staged (Qwen4 lanes)
+
+Rebuilt the 0.2.28 image with the Qwen4 shape engine — the first shape package this repo stages. The workflow
+now passes `--shape-engine`, gates the package (`Q4LITE_VERSION`) and asserts it in-image; CI run 47516957669
+took 4m55s with push on.
+
++ Tag `ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x`, digest
+  `sha256:b63051a9eff6c3c60ed51ef142e641f75d89fc5decc1e3b0a265789f13390b9b` (the pre-shape image was
+  `sha256:9929c6530bc720b2c0c7bae62e8edde284717f4624e2a460c849a9ad2d52130b`).
++ `strata-q4-lite` 0.1.74.1, shape `q4_lite`, archs gfx1100/1101/1102, manifest sha256
+  `6dd2c20048877b94a07d581fabc3505683b9679670327dd9ab4b5b1e85a1fb93` (identical in-image; verified against the
+  local signed-feed fetch).
++ The Qwen3.8-Flash-Next regression check on the new image passed (vanilla lane: "Hi", pp 203 t/s, tg 69 t/s, MTP
+  14/18). Setup routes family `qwen4-35b-a3b` to the shape component (`"exe": "component:strata-q4-lite"`).
+  Deployment, placement and the three upstream gaps worked around: notes/qwen4/35B-A3B.md 20261205.

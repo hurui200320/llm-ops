@@ -3,9 +3,10 @@
 The Strata image the lanes run is **our own build**, `ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x`,
 made by [`.github/workflows/strata-image.yml`](../../.github/workflows/strata-image.yml). It carries upstream's
 Terminal 0.2.28 (serve + the GGUF preparation tools and the `strata` CLI), upstream's signed-feed 0.1.73 Qwen engine
-package, the picture reader (`strata-vision`, CPU and GPU), and the ROCm runtime for the whole RDNA 3
-dGPU family (gfx1100 = RX 7900 XTX/XT, gfx1101 = RX 7800/7700 XT, gfx1102 = RX 7600) — byte for byte what
-upstream's own `tools/docker/build.sh` assembles from the same tag; nothing is added. The host needs only the
+package, the 0.1.74.1 Qwen4 shape engine (`strata-q4-lite`), the picture reader (`strata-vision`, CPU and GPU), and
+the ROCm runtime for the whole RDNA 3 dGPU family (gfx1100 = RX 7900 XTX/XT, gfx1101 = RX 7800/7700 XT, gfx1102 =
+RX 7600) — byte for byte what upstream's own `tools/docker/build.sh` assembles from the same tag, plus that one
+staged shape engine (the build step's `--shape-engine`, the only deviation). The host needs only the
 `amdgpu` kernel driver: no ROCm, no compiler.
 
 0.2.28 (Terminal 0.2.28; Control 0.1.75.0, which the image does not carry; the Qwen engine is 0.1.73, Strata's own
@@ -34,8 +35,8 @@ per-request `x-anthropic-billing-header` stamp is pinned llama.cpp-style, so age
 conversation-cache reuse past the first 16K; `preserve_thinking` is still silently dropped by the OpenAI path (the
 0.2.17 finding, [notes/strata.md](../../notes/strata.md) 20261121, re-checked on 0.2.22). The layer split
 still trims each card's dense weights (#4522) and cuts long prompts into equal ≥5,400/6,144-token pieces.
-Hy4-Flash's, Inkling's, Ling's and Qwen4's shape engines live in the signed feed but are **not** staged into this
-image.
+Hy4-Flash's, Inkling's and Ling's shape engines live in the signed feed but are **not** staged into this image; the
+Qwen4 one is (see "Qwen4 lanes").
 
 We build our own image because upstream publishes no Docker images. See "Building the image" and the pins below;
 historical context and upgrade records are in [notes/strata.md](../../notes/strata.md). (Until 2026-11-04 the image
@@ -56,6 +57,13 @@ Digests, package hashes, and verification records are in
 - **Engine folder**: `/opt/strata/components/engine/0.1.73-linux-x86_64-hip-rx7900` (upstream names
   the folder without the `strata-engine-` prefix; reference the engine as `component:strata-engine`,
   never by path).
+- **Qwen4 shape engine**: `strata-q4-lite` **0.1.74.1**, staged at
+  `/opt/strata/components/shapes/q4_lite/engine/0.1.74.1-linux-x86_64-hip-rx7900` — upstream's `shape_engine.py`
+  layout, beside the Strata engine and never inside it. It is the feed's package for this flavor and carries the
+  #7884 long-chat fix (Qwen4 elastic KV on gfx1030; the HIP path here is unaffected), superseding the 0.1.74 the
+  0.2.26 notes name. Setup writes `"exe": "component:strata-q4-lite"` into a Qwen4 run config and every start
+  re-verifies the package (signature and every-file SHA-256) exactly as it does the Strata engine; the workflow
+  gates it (id, shape, archs, pinned version) before the build.
 - **Package inventory**: the rx7900 package is verified by the workflow gate (archs gfx1100/1101/1102, manifest,
   hipBLASLt table); its file list and hashes are recorded in [notes/strata.md](../../notes/strata.md) with the
   rollout. A split engine (`strata-split-*`) would be inert here in any case: its Auto rule requires gfx1201,
@@ -195,12 +203,14 @@ compiler in the image: engine updates are new packages, or a local package built
 ## Building the image
 
 Run **Actions → strata-image → Run workflow**. [`.github/workflows/strata-image.yml`](../../.github/workflows/strata-image.yml)
-is the source of truth: its header says why the image exists and what it changes against an upstream one (nothing,
-since v0.2.17 — the last deviation, the pre-staged `engine/third_party/strata-gguf-py` build-context folder, is gone
-because v0.2.17's `tools/docker/build.sh` stages it itself; see the workflow's history note for the 0.2.11–0.2.16
+is the source of truth: its header says why the image exists and what it changes against an upstream one (nothing
+until the Qwen4 shape engine — the first staged shape package, via the `--shape-engine` flag v0.2.19 added; the
+last earlier deviation, the pre-staged `engine/third_party/strata-gguf-py` build-context folder, is gone because
+v0.2.17's `tools/docker/build.sh` stages it itself; see the workflow's history note for the 0.2.11–0.2.16
 deviations), its `env:` block pins the Strata tag,
-the engine release and the hipBLASLt table, and its steps are the build and its gates (signed fetch, package
-checks, the in-image smoke tests). The one switch: `push` (off builds and smoke-tests without publishing). The run
+the engine release, the hipBLASLt table and the q4-lite shape engine version, and its steps are the build and its
+gates (signed fetch, package checks for both packages, the in-image smoke tests). The one switch: `push` (off
+builds and smoke-tests without publishing). The run
 summary carries the digests, which are recorded in [notes/strata.md](../../notes/strata.md).
 
 **No source patch and no build fix-up in the image.** The workflow builds upstream's own assembly:
@@ -208,8 +218,8 @@ summary carries the digests, which are recorded in [notes/strata.md](../../notes
 and the vendored gguf-py folder itself (in since v0.2.17). v0.2.16's packages bundle
 `libatomic.so.1` themselves (`tools/packaging/notices/libatomic.txt`), so the 0.2.15 verify-gate patch is gone. The
 Terminal sources pair with the sequence-147 signed feed, whose engine packages are assets of the `v0.2.25`
-release; the feed's hy4/inkling2/ling32/q4_lite shape packages download into `pkgs/shapes/` but nothing stages
-them.
+release; the feed's hy4/inkling2/ling32/q4_lite shape packages download into `pkgs/shapes/`, and only `q4_lite`
+(0.1.74.1) is staged — upstream's Dockerfile verifies it exactly like the Strata engine.
 
 A local build is those same steps run by hand (Docker + network, no GPU): run upstream's
 `tools/docker/fetch-engines.py` and `tools/docker/build.sh`.
@@ -231,13 +241,15 @@ assembled context; `STRATA_DOCKER_BUILD_OPTS` adds docker-build options.
 
 The host llama-swap ([deploy/llama-swap.config.yaml](../llama-swap.config.yaml)) starts this image
 with the macro **`docker-server-strata-rocm`** and the models appended at the end of `models:` —
-vanilla **`qwen3.8-flash-next-iq3s`**, SC117 **`qwen3.8-flash-next-sc117-iq3s`** and the maya
-uncensored **`dsv41f1017-iq2xxs-abiray`**. `${PORT}` is
+vanilla **`qwen3.8-flash-next-iq3s`**, SC117 **`qwen3.8-flash-next-sc117-iq3s`**, the maya
+uncensored **`dsv41f1017-iq2xxs-abiray`**, and the Qwen4 pair **`qwen4-35b-a3b-ud-q8kxl`** /
+**`qwen4-35b-a3b-sc117-ud-q8kxl`** ("Qwen4 lanes" below). `${PORT}` is
 assigned in **model-ID order** (llama-swap sorts the IDs, not the file): the maya DeepSeek lanes
 sort first — vanilla `dsv41f1017-iq2xxs` keeps port 10001, the uncensored `dsv41f1017-iq2xxs-abiray`
-takes 10002 ([maya/README.md](../maya/README.md)) — and the two Qwen lanes are 10007/10008; those
-per-lane ports are internal to the proxy (clients use `:8080`). `CHAT_TEMPLATE_PATH` and the picture
-budget `VISION_TOKENS`/`VISION_MIN_TOKENS` are per model entry, not in the
+takes 10002 ([maya/README.md](../maya/README.md)) — the two Qwen3.8 lanes are 10007/10008, and the
+Qwen4 lanes 10009/10010 (SC117 first: `qwen4-35b-a3b-sc117-ud-q8kxl`, then `qwen4-35b-a3b-ud-q8kxl`);
+those per-lane ports are internal to the proxy (clients use `:8080`). `CHAT_TEMPLATE_PATH` and the
+picture budget `VISION_TOKENS`/`VISION_MIN_TOKENS` are per model entry, not in the
 macro.
 
 - **No memory cap.** Upstream advises none and the entrypoint warns on `memory.max`; the engine
@@ -301,6 +313,120 @@ macro.
   `/data` tree, native pack, and `mmproj` because 95 tensors changed type and 1,214/1,223 offsets
   moved relative to the vanilla ISTA GGUF (see [notes/strata.md](../../notes/strata.md)).
 
+## Qwen4 lanes
+
+Qwen4-35B-A3B is a different geometry from Qwen3.8-Flash-Next (`qwen4_moe` vs `qwen4_exp`) and runs on its own
+shape engine, `strata-q4-lite` — the one shape engine the image build stages. The host llama-swap lanes are
+`qwen4-35b-a3b-ud-q8kxl` (Unsloth vanilla) and `qwen4-35b-a3b-sc117-ud-q8kxl` (SC117 abliterated), both with the
+same basic bring-up configuration.
+
+- **Model files (own-folder install).** Setup's Qwen4 installer reads both shards and `mmproj-BF16.gguf` from one
+  flat folder (`MODEL_PATH`). Shard 1 is the weight file; **shard 2 is the PLE n-gram table** (Q8_0,
+  21,760,487,616 B, the same bytes in Unsloth's UD-Q6_K_XL/UD-Q8_K_XL folders — `GGUF_PLE_SHARDS` upstream). The
+  `--ple q4|q8` launch option applies to `.strata` builds only; for GGUF builds upstream warns that it does not
+  apply because the second file already holds the table, so the TODO's "ngram Q8_0" is that shard and the lanes
+  pass no PLE flag. The installer takes shard 2 under its quant's name (#7881) and any `mmproj-*.gguf`, but it
+  does not accept an `abliterated`-infixed name; the SC117 folder's shards therefore carry the UD-Q8_K_XL names
+  (the bytes are the abliterated weights, and the folder README keeps the SC117 provenance).
+- **Context.** The GGUF records a 262,144-token trained context (the HF `config.json`'s 1,048,576 is the
+  model's extended figure; setup reads the file). `CONTEXT=512k` therefore gets setup-owned rope scaling —
+  YaRN x2, the same experimental configuration the Flash-Next lanes run — and the start warns "512K is more
+  than the model was trained on (256K)". Let the warning stand; it is the configured 512K window, not a fault.
+- **KV.** The lanes pin `kv=int8` through `STRATA_SET`, the same key the Flash-Next lanes use. The q4-lite
+  engine's own default is FP16 and setup's fit may step the format down for a start; the resolved `--kv` in the
+  lane's run config (`/data/install/strata-qwen4-35b-a3b-ud-q8_k_xl.json`) is the check.
+- **Drafter.** MTP only — DFlash2 is Flash-Next-only. A fresh tree's first entrypoint start **defers** the draft
+  layer (upstream's rule for a Load/Prepare of files already on disk with Drafting Auto), and the entrypoint has
+  no MTP env. The init pass therefore runs one direct launch with `--mtp on` (below); setup builds `mtp-rt`
+  (~923 MiB) from the pinned public `Qwen/Qwen4-35B-A3B` revision by range requests, and the lane's
+  `DRAFTING=mtp` then serves with it (`--spec 3`; the engine logs "draft layer loaded (native Q8_0/Q8_0), 926 MiB
+  of VRAM"). Unsloth's `MTP/` sidecar is not downloaded.
+- **Vision.** The Qwen4 tower is the same family as Flash-Next's (patch 16, hidden 1152, depth 27, spatial merge
+  2), with a smaller output projection (2048 vs 2560); for GGUF builds its reader runs on the **CPU**
+  (`"gpu": false`). The lanes carry the same picture budget as Flash-Next, `VISION_TOKENS=8192` and
+  `VISION_MIN_TOKENS=1024` (one token per 1024 px), written by the entrypoint fork; the running reader carries
+  `--max-tokens 8192 --min-tokens 1024` (verified 20261205).
+- **Init pass and lane reuse.** The lane entries omit `MODEL_PATH`; only the one-time init pass sets it. The
+  Qwen4 install names its prepared trunk view — a `.gguf` under `<data>` — and the launcher does not reuse a
+  `--model-path` launch whose config names a `.gguf` outside that folder (C08), so a lane that kept
+  `MODEL_PATH` would re-run setup (and re-hash 40.5 GB) at every start. After the init pass, the run config's
+  `"gpu"` must name the asked card list (`[0, 1]`): the q4 installer writes only the main card (`"gpu": 0`) and
+  the entrypoint's card guard deletes a record whose `gpu` differs from `GPUS`, which would also force setup
+  every start. Both are upstream gaps for this family — re-check them on an engine/upgrade. With the record
+  normalized and `MODEL_PATH` gone, a start reuses the install (≈35 s cold, no setup) and the entrypoint's
+  vision patch sticks.
+- **Served name.** Both lanes report `qwen4-35b-a3b-ud-q8_k_xl` (the build's family+quant `model_key`,
+  lowercased), not the folder or file name, so both entries set `useModelName` for the strict name check.
+- **Prepared files.** The install writes a trunk view (~38.8 GB), the pack (~3.6 GB) and the MTP runtime into
+  `<data>/models/qwen4-35b-a3b/prepared/<quant>` — about 44.5 GB per lane beyond the model bytes
+  (`qwen4_fit.gguf_quant()["extra_gb"]`). Check `df` before provisioning the second lane: the host's free space,
+  not the model folder, is the limit.
+- **`LOOP`.** `LOOP=on|off` is a Qwen4-35B-A3B-only launch option (a 2-step looped transformer: slower, and
+  upstream says higher quality with much less thinking). Upstream marks it for "Strata's own builds"; the lanes
+  leave it unset (off) until it is checked against a custom Unsloth `MODEL_PATH` install.
+
+### Qwen4 init pass
+
+Run once per lane, outside llama-swap, before the lane is used; the swap lane reuses the prepared tree. The
+command below is lane 1 (Unsloth); lane 2 uses its own `/data` tree
+(`/mnt/unenc-xfs/strata/sc117-qwen4-35b-a3b`) and `MODEL_PATH=/models/strata/sc117-qwen4-35b-a3b`. Wait for
+"Strata is serving.", then stop the container. The first pass hashes the shards once and writes the trunk view,
+pack and profile (~39 GB).
+
+```sh
+docker run -d --name strata-init-qwen4 --init --rm \
+  --device /dev/kfd --device /dev/dri \
+  --group-add "$(getent group video | cut -d: -f3)" \
+  --group-add "$(getent group render | cut -d: -f3)" \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120 \
+  -p 127.0.0.1:18080:18080 --entrypoint /entry-local.sh -e PORT=18080 \
+  -v /mnt/unenc-xfs/llm-ops/deploy/strata/entrypoint-local.sh:/entry-local.sh:ro \
+  -v /mnt/unenc-xfs/llm-ops/templates:/templates:ro \
+  -v /mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b:/data -v /mnt/unenc-xfs/models:/models:z \
+  -e FAMILY=qwen4-35b-a3b -e MODEL=UD-Q8_K_XL -e CONTEXT=512k \
+  -e GPUS=0,1 -e PARALLEL=1 \
+  -e MODEL_PATH=/models/strata/unsloth-qwen4-35b-a3b \
+  -e STRATA_HIPBLASLT_TABLE=on \
+  -e CHAT_TEMPLATE_PATH=/templates/qwen4/35B-A3B-chat-template-fixed.jinja \
+  -e VISION_TOKENS=8192 -e VISION_MIN_TOKENS=1024 \
+  -e DRAFTING=mtp -e STRATA_SET="kv=int8" \
+  ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x
+```
+
+Then build the MTP runtime with one direct launch that names it (`--mtp on`, and **always** `--data-dir
+/data/Strata-data` — a direct launch without it picks another data root). `--no-tui` returns after the health
+check, so the container stops on its own:
+
+```sh
+docker run -d --name strata-mtp-qwen4 --init --rm \
+  --device /dev/kfd --device /dev/dri \
+  --group-add "$(getent group video | cut -d: -f3)" \
+  --group-add "$(getent group render | cut -d: -f3)" \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120 \
+  -p 127.0.0.1:18080:18080 \
+  -v /mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b:/data -v /mnt/unenc-xfs/models:/models:z \
+  --entrypoint /opt/strata/terminal/bin/strata \
+  ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x \
+  launch --family qwen4-35b-a3b --model UD-Q8_K_XL --context 512k \
+    --gpu 0,1 --parallel 1 --model-path /models/strata/unsloth-qwen4-35b-a3b \
+    --data-dir /data/Strata-data --mtp on --drafting mtp --vision on --set kv=int8 \
+    --no-api-key --access lan --port 18080 --no-tui
+```
+
+Finally normalize the run config's card list once (the q4 installer writes the main card only; without this the
+entrypoint's card guard re-runs setup at every start):
+
+```sh
+sudo python3 - <<'PY'
+import json
+p = "/mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b/install/strata-qwen4-35b-a3b-ud-q8_k_xl.json"
+d = json.load(open(p)); d["gpu"] = [0, 1]; d["gpus_asked"] = True
+json.dump(d, open(p, "w"), indent=1)
+PY
+```
+
 ## The DeepSeek lane (moved to Maya)
 
 DeepSeek-V4.1-Flash used to run here on our gfx110x `strata-dsv41` build (`deepseek-v4.1-flash-2bpw`,
@@ -322,15 +448,17 @@ on every start:
 - The macro mounts the repo's `templates/` at `/templates:ro` — a directory mount, like the llama.cpp
   lanes: a single-file mount would go stale because `fetch-templates.sh` replaces the file by rename —
   and each Qwen model entry names its own `CHAT_TEMPLATE_PATH`
-  (`/templates/qwen3.8/Flash-Next-chat-template-fixed.jinja`, the serving copy — see the next bullet).
-- **Keep the template renderable by the serving runtimes.** Hugging Face's current Qwen3.8-Flash-Next
-  template carries `{% generation %}` / `{% endgeneration %}` markers (assistant-token masks for
+  (`/templates/qwen3.8/Flash-Next-chat-template-fixed.jinja` and
+  `/templates/qwen4/35B-A3B-chat-template-fixed.jinja`, the serving copies — see the next bullet).
+- **Keep the template renderable by the serving runtimes.** Hugging Face's current Qwen3.8-Flash-Next and
+  Qwen4 templates carry `{% generation %}` / `{% endgeneration %}` markers (assistant-token masks for
   training; they render nothing). Strata compiles the template with plain Jinja and has no such
   extension, so a template carrying them stops the server at start (`TemplateSyntaxError:
   Encountered unknown tag 'generation'`) before any request is served. The lanes therefore point at
-  `templates/qwen3.8/Flash-Next-chat-template-fixed.jinja`, the fetched template with those whole-line
-  markers removed; `templates/fetch-templates.sh` regenerates that copy after every fetch (its header
-  says so). Never point `CHAT_TEMPLATE_PATH` at the fetched file directly.
+  the `-fixed.jinja` copies (`templates/qwen3.8/Flash-Next-chat-template-fixed.jinja`, and
+  `templates/qwen4/35B-A3B-chat-template-fixed.jinja` for the Qwen4 lanes), the fetched templates with those
+  whole-line markers removed; `templates/fetch-templates.sh` regenerates those copies after every fetch (its
+  header says so). Never point `CHAT_TEMPLATE_PATH` at the fetched file directly.
 
 Updating the template: run `templates/fetch-templates.sh` (it re-syncs the fetched files and
 regenerates the `-fixed.jinja` serving copies), commit both, `git pull` in `/mnt/unenc-xfs/llm-ops`,
