@@ -21,5 +21,11 @@
   notes/deepseek/v41f1017.md 20261203.
 + Bench GLM with ablation alias? Also remove the derisked lane bench result
   + speed, tool call, reasoning, coding
++ Screen the Maya 1.2.0 same-bits knobs on the tune trees once the 1.2.0 image is up (nothing answer-affecting is
+  in scope; `MAYA_GLM_SAME_ANSWERS` stays on): DS `MAYA_DS4_HC_MSN MAYA_DS4_KV_ONE MAYA_DS4_FIN_FOLD
+  MAYA_DS4_ATTN_PF MAYA_DS4_LATE_POST MAYA_DS4_AR_POST DS4_ROUTE_WARP MAYA_DS4_X_EARLY DS4_PUB_FOLD
+  DS4_ROUTER_ROWS=2`, GLM `MAYA_GLM_WIN_SCRATCH_16 MAYA_GLM_WIN_FETCH_BATCH(+_OVERLAP) MAYA_GLM_WIN_KDA_FUSED
+  MAYA_GLM_CPU_PIN_1S MAYA_GLM_X3_OVERSUB`; 52K, 3 cold reps, adopt winners into the lane configs. Record:
+  notes/maya.md 20261205.
 + Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache int8, 512K context with vision and MTP
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?

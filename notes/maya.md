@@ -780,3 +780,77 @@ line and every deployed knob are untouched (no repack, no Dockerfile or entrypoi
   start on demand). Tune-tree scripts: `ab92_point.sh` / `ab92_run.sh`, `glm92_point.sh` / `glm92_run.sh` (arms
   `b84`/`b92`, the b92 one-shot as run; b84 stays available for a same-hour drift control). Gate logs:
   `/mnt/unenc-xfs/maya/tune/gate192/`.
+
+# 20261205 Maya 1.2.0 upgrade: qwen4moe joins the image, upstream defaults kept, same-bits screen planned
+
+Upgraded the pin to `v1.2.0` (commit `f82df99de6685c8d27327ee9b00a811e99a542db`, 274 commits over `v1.1.92` across
+1.1.93-1.1.94-1.2.0). Most of the range is the new Qwen4-35B-A3B engine (`maya-qwen4moe`, its own licence), Hy4-Flash
+and GLM-5.3-Flash on Intel Arc cards (Windows + WSL2), and Inkling-2/Ling work; the parts that touch our lanes are
+enumerated below.
+
+## Build and pins (repo-side changes, before the image build)
+
+- The workflow gates pass unchanged: `setup.py`'s `LLAMA_CPP_COMMIT` is still `3cf03257...`, the ROCm base is still
+  `7.2.1-complete`, and `tools/hip/gfx1100-glm-hipblaslt-100202.txt` is still in the tag. `setup.py` itself gained
+  only WSL2 helpers (`wsl_windows_drive`, `wsl_host_ram_gb`); `PY_PACKAGES` is unchanged, so the image's `.venv`
+  builds from the same package set.
+- **`maya-qwen4moe` is now built into the image** (owner decision): the Dockerfile's `ENGINES` grows to
+  `maya,maya-ds4,maya-qwen4moe` with no configure change - `cmake/qwen4moe.cmake` is included by the top-level
+  CMakeLists by default (`MAYA_QWEN4MOE=ON`) and, in a full HIP build, its kernels take `Q4_HIP_ARCHITECTURES`'
+  default list, which covers gfx1100. The workflow smokes it with `--version` (which also prints the attribution
+  notice) and the `ldd` loop covers it. Upstream marks Qwen4's GPU path preview: its answers can differ slightly
+  from the CPU's, and its GPU default is an 8-bit KV cache - a future Qwen4 lane must verify that against the
+  no-lossy-optimization rule before production use (the lane idea itself is already in [notes/TODO.md](TODO.md)).
+- Shipping `maya-qwen4moe` publicly triggers its Attribution License 1.0: the repo README's first section and
+  [deploy/maya/README.md](../deploy/maya/README.md) credit Project Maya (alongside llama.cpp and Strata), and
+  `maya-qwen4moe --version` prints the notice.
+- Stamps: still one shared `build-hip` stamp. `ENGINE_SOURCES` covers all of `src/` and `cmake/`, so the qwen4
+  sources are inside the hash; `deploy/maya/stamps.py` needed no change (its `targets` list grows to three).
+- Session ABI unchanged (`project(maya VERSION 0.1.27)`), so conversation slots survive the bump. Pack tools are
+  untouched (`tools/iq_pack.py`, `tools/ds4/pack_gguf.py` - only `tools/ds4/slot_keep_test.py`, a test changed), so
+  no repack.
+- GLM chat-template check (the lane config's standing rule when bumping Maya): `serve/server.py`'s
+  `chat_template_path()` keeps the same semantics - a GLM-5 pack's template is swapped for
+  `serve/glm5_chat_template.jinja` unless `MAYA_PACK_TEMPLATE=1` - and that file is unchanged, so the bind-mount
+  keeps working. No config-schema migrations for maya/maya-ds4 in the diff: the three repo lane configs load as-is.
+
+## What the range changes for the lanes
+
+- **Default-on behavior changes, all kept (owner decision; each has an opt-out)**: #1286 GLM late close
+  (`MAYA_LATE_CLOSE`, on - after a thinking budget closed the thinking, the model's own second end-of-thinking tag
+  in the answer ends it there and the text before it moves to the reasoning; our lanes set no token budget, so it
+  should never trigger), #1392 DS thinking re-close (`MAYA_THINK_RECLOSE_HOLD` 400, on - a second close moves the
+  held text to the reasoning; the tokens are identical, only the label, and the first <=400 chars after a close
+  stream in one piece), #1412 GLM tool-markup guard (tool-call arguments carrying raw GLM markup for undeclared
+  parameters are refused as errors), #1477 DS NUMA reader pinning (no-op on this single-socket desktop). None is a
+  speed/quality trade.
+- **Fixes that matter here**: #1382 (the DS expert-copy staging buffer is reused in a safer order - "can shorten
+  long waits on AMD cards"), #1421 (the DS CPU worker pool runs one caller's batch at a time), #1334 (a GLM prompt
+  with pictures reuses the conversation state from before the picture - the 4K lane's slot/reuse behavior), the
+  #1475 family (the verify-window commit code is shared by DFlash2 and MTP), and #1306 (an engine that stops with
+  an error of its own is no longer reported as lack of RAM - cleaner llama-swap lazy-start diagnostics).
+- **Default decode-path changes (GLM)**: #1441 (verify-window work shared out better) and #1445 (leaner GEMV/hc/
+  fetch kernels; the streamed-load variant is NVIDIA-only, HIP keeps its plain loads) are default-on with upstream
+  reporting the same answers on NVIDIA and on an AMD Radeon 8065S; #1443 (DFlash2 drafting steps as one CUDA graph)
+  is CUDA-only and this lane runs MTP. Upstream's two named answer exceptions do not apply here: the DFlash2 expert
+  pool case is one GPU + RAM (CUDA drafting), and the 3+ GPU split determinism fix (`MAYA_GLM_WIN_PROV`) leaves
+  two-GPU splits unchanged. The canonical probes must still reproduce.
+- **Inert here** (checked in the diff and both changelogs): the Intel Arc/WSL2 and Hy4/Ling/ik2 work (#1513, #1514,
+  #1497, #1396, #1482, #1369, #1326, #1371 and friends), the sm_80+ tensor-core and EXL3 kernel speed-ups (#1485,
+  #1486, #1490, #1492, #1494, #1487, #1442), `MAYA_DS4_PIPE` (needs `--tp 1`; the lanes run `--tp 2` with
+  `DS4_SPLIT=18,22`), the NVIDIA-lead/AMD-helper link modes (#1275/#1278), and the CMake CUDA-arch default change
+  (#1241 - the setup, Docker and CI name their architectures).
+- **DS prefill regression**: no #1252 follow-up landed in the range, so the 1.1.74 -> 1.1.84 regression is expected
+  to carry over; the [notes/TODO.md](TODO.md) bisect/report item stands.
+- **Explicitly rejected**: `MAYA_DS4_MOE_LATE_PART` (the one new DS knob that changes answers - its sums add in
+  another order) is not screened and not adopted; the owner declined it outright.
+
+## Pending: image build and verification
+
+The repo-side bump is done; the image build is a manual workflow dispatch
+(`ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100`). Once it is pushed, the lanes move over and this entry gets
+the numbers: the 7/7 functional gates on all three lanes (the 4K picture gate included, GLM plain and through
+`:ablation`), the canonical answer probes (DS `a68ac5c2...`, GLM `9eec69b5...` with `MAYA_GLM_SAME_ANSWERS`), the
+one-shot 512k ladder against the 1.1.92 table (20261203), cold starts, slot survival and reserves, and the
+same-bits knob screen listed in [notes/TODO.md](TODO.md) (adopt winners into the lane configs). The `deploy/`
+READMEs' "measured on" paragraphs are refreshed with the new results then.

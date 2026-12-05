@@ -1,4 +1,4 @@
-# Project Maya (GLM-5.3-Flash + DeepSeek-V4.1-Flash) on RX 7900 XT / XTX (gfx1100), HIP / ROCm.
+# Project Maya (GLM-5.3-Flash + DeepSeek-V4.1-Flash + Qwen4-35B-A3B) on RX 7900 XT / XTX (gfx1100), HIP / ROCm.
 #
 # Upstream (mw00/project-maya) ships no Docker image: the installer (maya.py) compiles the engines on the user's
 # machine and downloads the models at first start.  This builds the engines the way that installer does
@@ -15,6 +15,11 @@
 # The build writes build-hip/MAYA-BUILD.json and build-vision/MAYA-BUILD.json with Maya's own source hash
 # (deploy/maya/stamps.py), so the installer reuses these engines on first start instead of compiling again.
 # The image is built by .github/workflows/maya-image.yml; run recipes and pins: deploy/maya/README.md.
+#
+# maya-qwen4moe carries the Project Maya Attribution License 1.0 (the rest of Maya is MIT); shipping it publicly
+# asks for a prominent Project Maya credit - given in the repo README's first section and printed by
+# `maya-qwen4moe --version`. Upstream marks Qwen4's GPU path preview: its answers can differ slightly from the
+# CPU's, and the GPU default is an 8-bit KV cache.
 
 ARG UBUNTU_VERSION=24.04
 ARG ROCM_VERSION=7.2.1
@@ -26,7 +31,7 @@ FROM ${BASE_IMAGE} AS build
 
 ARG LLAMA_COMMIT
 ARG HIP_ARCH=gfx1100
-ARG ENGINES=maya,maya-ds4
+ARG ENGINES=maya,maya-ds4,maya-qwen4moe
 ARG MAYA_COMMIT=unknown
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -60,7 +65,9 @@ shutil.move(str(next(pathlib.Path('_unpack').iterdir())), 'llama.cpp')"; \
     test -f llama.cpp/ggml/CMakeLists.txt; \
     test -d llama.cpp/gguf-py
 
-# The GLM engine and DeepSeek's: compile_engine_hip's configure line (maya.py, Linux branch) with gfx1100 only.
+# The GLM engine, DeepSeek's and Qwen4-35B-A3B's: compile_engine_hip's configure line (maya.py, Linux branch) with
+# gfx1100 only. maya-qwen4moe needs no extra configure: cmake/qwen4moe.cmake is included by the top-level CMakeLists
+# by default (MAYA_QWEN4MOE=ON) and its HIP kernels take Q4_HIP_ARCHITECTURES' default list, which covers gfx1100.
 # Jobs as maya.py sizes them for HIP builds (half the cores, at most 4: each clang takes 2-4 GB).
 # MAYA_PORTABLE=ON: the image must run on every host maya accepts (maya.py's check_pc floor is AVX2), so ggml
 # must not inherit the build host's ISA: maya's CMakeLists forces GGML_NATIVE per platform and MAYA_PORTABLE
@@ -156,7 +163,7 @@ LABEL org.opencontainers.image.created=$BUILD_DATE \
       org.opencontainers.image.version="maya-${MAYA_REV}-rocm-${ROCM_VERSION}-gfx1100" \
       org.opencontainers.image.revision=$MAYA_COMMIT \
       org.opencontainers.image.title="llm-ops Maya" \
-      org.opencontainers.image.description="Project Maya (GLM-5.3-Flash, DeepSeek-V4.1-Flash) HIP engine for gfx1100, prebuilt the way Maya's installer builds it, on AMD's ROCm dev image" \
+      org.opencontainers.image.description="Project Maya (GLM-5.3-Flash, DeepSeek-V4.1-Flash, Qwen4-35B-A3B) HIP engine for gfx1100, prebuilt the way Maya's installer builds it, on AMD's ROCm dev image" \
       org.opencontainers.image.url="https://github.com/hurui200320/llm-ops" \
       org.opencontainers.image.source="https://github.com/hurui200320/llm-ops"
 

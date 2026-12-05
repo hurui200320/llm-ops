@@ -1,9 +1,10 @@
 name: maya-image
 
-# Builds the Project Maya image for the llm-ops lanes and pushes it to GHCR: Maya's GLM-5.3-Flash engine and
-# DeepSeek-V4.1-Flash engine (maya-ds4), compiled for gfx1100 (RX 7900 XT / XTX) the way maya.py's installer
-# compiles them (compile_engine_hip / compile_vision: the same cmake flags, the same llama.cpp commit), plus the
-# GPU vision encoder, on AMD's ROCm 7.2.1 dev container - llama.cpp's .devops/rocm.Dockerfile pattern.
+# Builds the Project Maya image for the llm-ops lanes and pushes it to GHCR: Maya's GLM-5.3-Flash engine,
+# DeepSeek-V4.1-Flash engine (maya-ds4) and Qwen4-35B-A3B engine (maya-qwen4moe), compiled for gfx1100
+# (RX 7900 XT / XTX) the way maya.py's installer compiles them (compile_engine_hip / compile_vision: the same
+# cmake flags, the same llama.cpp commit), plus the GPU vision encoder, on AMD's ROCm 7.2.1 dev container -
+# llama.cpp's .devops/rocm.Dockerfile pattern.
 #
 # Upstream ships no Docker images and compiles the engines on the user's machine at install time; this image
 # carries the binaries and the installer's own "already compiled" stamps, so the first start only downloads the
@@ -37,7 +38,7 @@ env:
   IMAGE: ghcr.io/hurui200320/llm-ops-maya
   MAYA_REPO: mw00/project-maya
   # The tag this image is built from (`setup.py`'s llama.cpp pin is gated against LLAMA_COMMIT below).
-  MAYA_REF: v1.1.92
+  MAYA_REF: v1.2.0
   # llama.cpp at the commit Project Maya's setup.py pins (LLAMA_CPP_COMMIT); the Dockerfile downloads this zip.
   LLAMA_COMMIT: 3cf03257f219afbe7334045ff7c6a06ac68c627d
   # The ROCm dev container (build stage AND runtime base) and the ROCm line it must carry.
@@ -124,7 +125,7 @@ jobs:
 
       - name: Build the image (engines + vision compiled in the ROCm dev container)
         env:
-          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4' || 'maya' }}
+          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4,maya-qwen4moe' || 'maya,maya-qwen4moe' }}
         run: |
           set -euo pipefail
           docker build \
@@ -143,7 +144,7 @@ jobs:
 
       - name: "In-image smoke test: the engines load and report (no GPU needed)"
         env:
-          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4' || 'maya' }}
+          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4,maya-qwen4moe' || 'maya,maya-qwen4moe' }}
         run: |
           set -euo pipefail
           # dynamic linking resolves every ROCm library at exec, so --help/--version prove the runtime libs are there
@@ -153,6 +154,8 @@ jobs:
             docker run --rm --entrypoint /opt/maya/build-hip/maya-ds4 "$IMAGE:$IMAGE_TAG" --version
             echo "maya-ds4 --version: OK"
           fi
+          docker run --rm --entrypoint /opt/maya/build-hip/maya-qwen4moe "$IMAGE:$IMAGE_TAG" --version
+          echo "maya-qwen4moe --version: OK (prints the Project Maya attribution notice)"
           set +e
           out="$(docker run --rm --entrypoint /opt/maya/build-vision/bin/maya-vision "$IMAGE:$IMAGE_TAG" 2>&1)"
           rc=$?
@@ -170,7 +173,7 @@ jobs:
           docker run --rm --entrypoint /bin/sh "$IMAGE:$IMAGE_TAG" -c '
             set -eu
             missing=0
-            for b in /opt/maya/build-hip/maya /opt/maya/build-hip/maya-ds4 /opt/maya/build-vision/bin/maya-vision; do
+            for b in /opt/maya/build-hip/maya /opt/maya/build-hip/maya-ds4 /opt/maya/build-hip/maya-qwen4moe /opt/maya/build-vision/bin/maya-vision; do
               [ -e "$b" ] || continue
               if ldd "$b" | grep "not found"; then missing=1; fi
               echo "ldd $(basename "$b"): ok"
@@ -180,7 +183,7 @@ jobs:
 
       - name: "In-image smoke test: the installer reuses the engines (stamps match) and the venv is complete"
         env:
-          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4' || 'maya' }}
+          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4,maya-qwen4moe' || 'maya,maya-qwen4moe' }}
         run: |
           set -euo pipefail
           docker run --rm --entrypoint python3 "$IMAGE:$IMAGE_TAG" /opt/maya/tools/stamps.py verify \
@@ -197,7 +200,7 @@ jobs:
             echo "### Maya image"
             echo ""
             echo "- image: \`${IMAGE}:${IMAGE_TAG:-?}\` (Maya \`${MAYA_REF}\` ${MAYA_COMMIT:-?}, pushed: ${{ inputs.push }})"
-            echo "- engines: \`${{ inputs.include_ds4 && 'maya (GLM-5.3-Flash) + maya-ds4 (DeepSeek-V4.1-Flash)' || 'maya (GLM-5.3-Flash)' }}\` + \`maya-vision\`, arch \`${HIP_ARCH}\`"
+            echo "- engines: \`${{ inputs.include_ds4 && 'maya (GLM-5.3-Flash) + maya-ds4 (DeepSeek-V4.1-Flash) + maya-qwen4moe (Qwen4-35B-A3B)' || 'maya (GLM-5.3-Flash) + maya-qwen4moe (Qwen4-35B-A3B)' }}\` + \`maya-vision\`, arch \`${HIP_ARCH}\`"
             echo "- base: \`${BASE_IMAGE}\` ${BASE_DIGEST:-?}"
             echo "- llama.cpp: \`${LLAMA_COMMIT}\`; tuned table: \`tools/hip/${HIP_ARCH}-glm-hipblaslt-${HIPBLASLT_TABLE_VERSION}.txt\`"
             out="$(docker run --rm --entrypoint /bin/sh "$IMAGE:$IMAGE_TAG" -c \

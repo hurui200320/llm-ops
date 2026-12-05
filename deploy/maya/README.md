@@ -1,9 +1,10 @@
 # Maya (AMD / HIP) deployment
 
-The Maya image is **our own build** (pushed by the workflow, tag `1.1.92-rocm-gfx1100`), made by
-[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.1.92`
-with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`) and the **GPU vision
-encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX) inside AMD's ROCm `7.2.1` dev container, plus
+The Maya image is **our own build** (pushed by the workflow, tag `1.2.0-rocm-gfx1100`), made by
+[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.0`
+with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`), its **Qwen4-35B-A3B
+engine** (`maya-qwen4moe`) and the **GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
+inside AMD's ROCm `7.2.1` dev container, plus
 the installer's Python environment (`.venv`) and the "already compiled" stamps `maya.py` checks. The host needs only
 the `amdgpu` kernel driver: no ROCm, no compiler. The image is ~30 GB uncompressed (the ROCm SDK is most of it);
 our own layers are ~0.65 GB.
@@ -15,13 +16,13 @@ model (or uses files you already have), builds its pack and serves. Historical c
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-maya:1.1.92-rocm-gfx1100` (Maya `v1.1.92`, GLM + DeepSeek engines,
+Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100` (Maya `v1.2.0`, GLM + DeepSeek + Qwen4 engines,
 `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
 [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
 | --- | --- |
-| Maya source | `mw00/project-maya` tag `v1.1.92` |
+| Maya source | `mw00/project-maya` tag `v1.2.0` |
 | llama.cpp | commit `3cf03257f219afbe7334045ff7c6a06ac68c627d` (maya's `setup.py` pin; gated by the workflow) |
 | Base image (build + runtime) | `docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete` |
 | GPU arch | `gfx1100` only |
@@ -32,6 +33,13 @@ The base is `-complete` on purpose: `maya.py`'s `check_hip_pc` runs at **every s
 ROCm's clang and `libhipblas` inside the environment, so a libs-only runtime image would refuse to start. The
 hipBLASLt table matches the SDK in the image; the engine accepts only its own arch + hipBLASLt version and falls
 back to plain hipBLAS otherwise (the engine log says which).
+
+Licences and credit: the deployment runs three upstream engines — [llama.cpp](https://github.com/ggml-org/llama.cpp)
+(MIT), [Strata](https://github.com/Niko1221/Strata) and [Project Maya](https://github.com/mw00/project-maya) (MIT;
+its `maya-qwen4moe` engine ships under the Project Maya Attribution License 1.0, credited in the repo README's first
+section and printed by `maya-qwen4moe --version`). Upstream marks Qwen4's GPU path as preview: its answers can differ
+slightly from the CPU's, and its GPU default is an 8-bit KV cache — a future Qwen4 lane must verify that against the
+repo's no-lossy-optimization rule before production use.
 
 ## Run
 
@@ -51,10 +59,10 @@ docker run -d --name maya --init --restart unless-stopped \
   -v /mnt/unenc-xfs/models/maya/<shard folder>:/data/model:ro \
   -e PACK_BUILD=1 \
   -e PORT=8080 -e GPU=0 \
-  ghcr.io/hurui200320/llm-ops-maya:1.1.92-rocm-gfx1100
+  ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100
 ```
 
-`1.1.92-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
+`1.2.0-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
 
 - One **data tree per model** (the strata pattern): `/mnt/unenc-xfs/maya/<model name>` holds everything the lane
   derives — the pack, the vision tower, the installed configs (`/data/config/`) — so lanes never share state. The
@@ -109,7 +117,7 @@ docker run -d --name maya-setup --init --rm \
   --ulimit memlock=-1:-1 --shm-size 2g \
   -v /mnt/unenc-xfs/maya/<model name>:/data \
   -e GPU=0 -e CONTEXT=262144 \
-  ghcr.io/hurui200320/llm-ops-maya:1.1.92-rocm-gfx1100 \
+  ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100 \
   --setup --backend hip --yes --no-start \
   --model glm-maya-s --gguf-dir /data/models/GLM-5.3-Flash-Maya-S \
   --host 0.0.0.0 --port 8080
@@ -130,7 +138,7 @@ docker logs -f maya-setup    # wait for the setup to finish, then it exits
 ### Serve
 
 ```sh
-docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.1.92-rocm-gfx1100
+docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.0-rocm-gfx1100
 ```
 
 With no arguments the entrypoint serves the newest `/data/config/maya-*-hip.json` (`--backend hip --config … --host
@@ -399,14 +407,14 @@ Operational notes:
 On a machine with Docker and ~40 GB free (the ROCm SDK, the compile and the image), e.g. fedora-tuf:
 
 ```sh
-git clone --depth 1 --branch v1.1.92 https://github.com/mw00/project-maya.git maya   # next to this repo
+git clone --depth 1 --branch v1.2.0 https://github.com/mw00/project-maya.git maya   # next to this repo
 docker build -f deploy/maya/Dockerfile \
   --build-arg BASE_IMAGE=docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete \
   --build-arg ROCM_VERSION=7.2.1 \
   --build-arg LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d \
   --build-arg HIP_ARCH=gfx1100 \
-  --build-arg ENGINES=maya,maya-ds4 \
-  --build-arg MAYA_REV=v1.1.92 \
+  --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe \
+  --build-arg MAYA_REV=v1.2.0 \
   --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -t llm-ops-maya:local .
 ```

@@ -2,6 +2,11 @@
 
 My private repo for managing local LLM deployment
 
+The deployment runs three serving engines: [llama.cpp](https://github.com/ggml-org/llama.cpp),
+[Strata](https://github.com/Niko1221/Strata) and [Project Maya](https://github.com/mw00/project-maya) — credit and
+thanks to all three upstreams. The `llm-ops-maya` image built here ships Project Maya's engines, `maya-qwen4moe`
+included, under its Project Maya Attribution License 1.0.
+
 ## Model storage
 
 Models are stored locally on my NAS's `archive` share.
