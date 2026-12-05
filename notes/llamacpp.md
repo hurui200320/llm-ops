@@ -59,8 +59,11 @@ the floating `ghcr.io/ggml-org/llama.cpp:full-rocm` tag.
   (memory-pressure livelock: busy CPU, continuous reclaim, no OOM). A repeat on
   the 28 GiB budget passed the plain phase 12/13 (only the known
   `tools/octo-list-no-optional-args` failure) but the streaming trigger still
-  pinned the cap. The same evals pass on the 26B lane; stopping the container
-  recovers cleanly.
+  pinned the cap. At the final 26 GiB budget the complete stock run passes 12/13
+  in both plain and stream (only the same octo behavior); the streaming run
+  touches the 32 GiB cap briefly during the 60K-token eval (~481 MiB swap, ~4k
+  reclaim events) but completes without stalling. The same evals pass on the 26B
+  lane; stopping the container recovers cleanly.
 - `openjev-q80-vision` is out of scope for synbad: the server answers
   `501 This model is a decision model without text generation, use /v1/systemone`.
 - The synbad sweep (13 unrelated conversations in rapid succession) filled the
@@ -80,13 +83,23 @@ can thrash into an effective livelock. A repeat of the stock synbad run on the
 32 GiB cap during the streaming trigger (1.8 GiB swap, about 270k reclaim
 events, 98% CPU), so the budget was lowered again to `26624` MiB (26 GiB),
 leaving about 6 GiB of the cap for checkpoints, load staging and process
-overhead. Tradeoff: a full-length 256K conversation's saved state can now exceed
-the pool and be rejected ("exceeds cache size limit"), so older-history edits
-re-prefill sooner. `deploy/README.md` carries the current budget table; the model
-notes carry the lane-specific expectations.
+overhead. A complete stock synbad run at 26 GiB then passed 12/13 in both plain
+and stream (only the known octo behavior); it still touches the 32 GiB cap
+briefly during the 60K-token streaming eval (peak swap 481 MiB, about 4k reclaim
+events, against about 270k at 28 GiB) but completes without stalling. Tradeoff:
+a full-length 256K conversation's saved state can now exceed the pool and be
+rejected ("exceeds cache size limit"), so older-history edits re-prefill sooner.
+`deploy/README.md` carries the current budget table; the model notes carry the
+lane-specific expectations.
 
-## Deferred
+## Long-context check (20261205)
 
-- Long-context speed comparison for both Gemma lanes on `b12973` (longctx
-  suite at 20/40/60/85%) did not run; the GPUs were needed elsewhere. Tracked
-  in `TODO.md`.
+- Both Gemma lanes completed the longctx sweep on `b12973` with `--cache-ram
+  26624`: 8/8 reps each. 26B pp 3360.29 / 2228.94 / 1642.35 / 1236.19 t/s and
+  31B pp 804.89 / 567.09 / 429.04 / 332.15 t/s at 20/40/60/85%. Decode is equal
+  or slightly better than the b11312-era rows; cold prefill is 7.6-8.4% lower and
+  is tracked in `TODO.md`.
+- Memory behaved: the 26B peaked at 24.9 GiB and the 31B at 30.5 GiB anonymous
+  memory, with zero swap and zero reclaim events across both sweeps. The 26 GiB
+  budget leaves enough headroom that even the 31B's full-level states do not
+  reach the container cap.

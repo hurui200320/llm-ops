@@ -12,13 +12,11 @@ On llama.cpp `b12973` (2026-12-04, `full-rocm` image refresh; upgrade record:
 `notes/llamacpp.md`), `google-gemma-4-26b-a4b-q80-vision` passes 12/13 evals in both
 plain and streaming; the only failure is `tools/octo-list-no-optional-args`, where the
 test case expects no optional parameter but this model adds a harmless default value
-for it. `google-gemma-4-31b-qat-q40-vision` passes the plain phase 12/13; the only
-failure is the same `tools/octo-list-no-optional-args` behavior. Streaming
-`tools/crush-list-files` (`max_tokens: 60000`) can generate for over an hour on
-this model, and it still pinned the container at its 32 GiB memory cap even with
-a 28 GiB saved-prompt budget; that budget is now 26 GiB (`notes/llamacpp.md`).
-Non-streaming requests are bounded by Node's 300 s response-header timeout when
-generation runs long. `openjev-q80-vision` is out of scope
+for it. `google-gemma-4-31b-qat-q40-vision` also passes 12/13 in plain and 12/13 in
+stream; the only failure is the same `tools/octo-list-no-optional-args` behavior.
+Streaming `tools/crush-list-files` (`max_tokens: 60000`) can still run for tens
+of minutes on this model, but it completes within the 26 GiB saved-prompt budget
+(`notes/llamacpp.md`). `openjev-q80-vision` is out of scope
 for synbad: it is a decision model and the server returns 501 pointing to
 `/v1/systemone`.
 
@@ -58,16 +56,16 @@ Streaming path got all tests passed.
 time ./bench/run_longctx.sh
 ```
 
-+ `google-gemma-4-26b-a4b-q80-vision`, 256k
-  + 20%: pp 3658.53 t/s  tg 47.12 t/s
-  + 40%: pp 2429.44 t/s  tg 43.32 t/s
-  + 60%: pp 1777.29 t/s  tg 39.88 t/s
-  + 85%: pp 1346.23 t/s  tg 36.54 t/s
-+ `google-gemma-4-31b-qat-q40-vision`, 256k, vision on CPU
-  + 20%: pp  842.46 t/s  tg 21.14 t/s
-  + 40%: pp  606.51 t/s  tg 18.95 t/s
-  + 60%: pp  465.70 t/s  tg 17.13 t/s
-  + 85%: pp  362.76 t/s  tg 15.40 t/s
++ `google-gemma-4-26b-a4b-q80-vision`, 256k, llama.cpp b12973, 26 GiB cache
+  + 20%: pp 3360.29 t/s  tg 48.61 t/s
+  + 40%: pp 2228.94 t/s  tg 44.24 t/s
+  + 60%: pp 1642.35 t/s  tg 40.54 t/s
+  + 85%: pp 1236.19 t/s  tg 37.20 t/s
++ `google-gemma-4-31b-qat-q40-vision`, 256k, vision on GPU, llama.cpp b12973, 26 GiB cache
+  + 20%: pp  804.89 t/s  tg 21.88 t/s
+  + 40%: pp  567.09 t/s  tg 19.44 t/s
+  + 60%: pp  429.04 t/s  tg 17.47 t/s
+  + 85%: pp  332.15 t/s  tg 15.74 t/s
 + `qwen3.8-flash-next-iq3s`, 512k, strata 0.2.22
   + 20%: pp 3220.95 t/s  tg 75.00 t/s  accept_rate 0.671
   + 40%: pp 3414.40 t/s  tg 72.40 t/s  accept_rate 0.6868

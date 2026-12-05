@@ -140,3 +140,34 @@ The lane moved to llama.cpp `b12973` (full-rocm image digest
   at its 32 GiB cap (1.8 GiB swap, ~270k reclaim events, 98% CPU), so the budget
   was lowered again to 26624 MiB (26 GiB); see `notes/llamacpp.md` for the
   rationale and the older-history re-prefill tradeoff.
+
+# 20261205 Longctx on b12973 (26 GiB cache)
+
+Same sweep on the 31B lane (llama.cpp `b12973`, `--cache-ram 26624`, vision on
+GPU, ub 768):
+
+| Level | pp t/s | tg t/s | vs previous rows |
+| --- | ---: | ---: | --- |
+| 20% | 804.89 | 21.88 | pp -4.5%, tg +3.5% |
+| 40% | 567.09 | 19.44 | pp -6.5%, tg +2.6% |
+| 60% | 429.04 | 17.47 | pp -7.9%, tg +2.0% |
+| 85% | 332.15 | 15.74 | pp -8.4%, tg +2.2% |
+
+All 8/8 reps finished cleanly. Peak cgroup anonymous memory was 30.5 GiB with
+zero swap and zero reclaim events: the closest this lane has come to its 32 GiB
+cap without thrashing. The previous rows mix ub 1664 / CPU vision; against the
+config-matched b11312 numbers (ub 768 / GPU vision, 85%: pp 357.80 / tg 15.76)
+the deltas are pp -7.2% and tg flat. The cold-prefill regression is tracked in
+`notes/TODO.md`.
+
+# 20261205 Synbad passes at 26 GiB
+
+The complete stock `bench/run_synbad.sh` run (count 10, plain + stream) passes
+12/13 in both modes; the only failure is the known
+`tools/octo-list-no-optional-args` default-value behavior. `tools/crush-list-files`
+and `tools/multi-turn-tools` now pass 10/10 in both modes. The stream phase
+completed in 1572 s and the whole run in 3095 s. The container still touches its
+32 GiB cap briefly during the 60K-token `tools/crush-list-files` generation
+(peak swap 481 MiB, about 4k reclaim events, against about 270k in the 28 GiB
+run) but no longer degenerates into the memory-pressure livelock. This is the
+first complete synbad run for this lane.

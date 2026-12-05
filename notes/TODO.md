@@ -1,10 +1,12 @@
 + Re-test DFlash2 on the Flash-Next lanes when a later Strata engine can run it beside
   `--pipeline-windows` (or lifts its layer-split decode): on 0.2.10/0.1.56 DFlash2 alone was 16-18%
   slower decode here (notes/qwen3.8/Flash-Next.md 20261103), and the two cannot be combined.
-+ Longctx re-run on llama.cpp `b12973` for both Gemma lanes (upgrade landed
-  20261204, notes/llamacpp.md): compare 20-85% pp/tg with the b11312-era rows in
-  notes/bench.md; watch the 31B tg (new Q4_K few-row WMMA decode) and the memory
-  pressure of the 26 GiB cache budget (lowered 20261204) during multi-rep sweeps.
++ Investigate the ~8% cold-prefill regression on llama.cpp `b12973` versus the
+  b11312-era rows for both Gemma lanes (longctx 20261205, notes/bench.md:
+  pp -7.6..-8.4%, tg flat to +3.5%). Candidates: the FA data-loading refactor
+  (#32901), the K/V L2 read-order rotation (#32407), and the gemma4 pp graph
+  changes (#31356/#32342); bisect with earlier tags if long-prompt latency
+  matters.
 + `bench/run_synbad.sh` reports "all models passed" even when synbad exits 0
   after eval failures (observed with `openjev-q80-vision`, 0/13 and the 501
   decision-model error). Check synbad's exit-code semantics and make the wrapper
