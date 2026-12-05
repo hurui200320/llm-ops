@@ -328,18 +328,33 @@ same basic bring-up configuration.
   pass no PLE flag. The installer takes shard 2 under its quant's name (#7881) and any `mmproj-*.gguf`, but it
   does not accept an `abliterated`-infixed name; the SC117 folder's shards therefore carry the UD-Q8_K_XL names
   (the bytes are the abliterated weights, and the folder README keeps the SC117 provenance).
-- **Context.** The model is trained to 1,048,576 tokens (`max_position_embeddings`), so `CONTEXT=512k` stays
-  inside the trained window and setup writes no rope scaling (the Flash-Next lanes' 512K over a 262,144-token
-  model is the YaRN case, not this one).
+- **Context.** The GGUF records a 262,144-token trained context (the HF `config.json`'s 1,048,576 is the
+  model's extended figure; setup reads the file). `CONTEXT=512k` therefore gets setup-owned rope scaling —
+  YaRN x2, the same experimental configuration the Flash-Next lanes run — and the start warns "512K is more
+  than the model was trained on (256K)". Let the warning stand; it is the configured 512K window, not a fault.
 - **KV.** The lanes pin `kv=int8` through `STRATA_SET`, the same key the Flash-Next lanes use. The q4-lite
   engine's own default is FP16 and setup's fit may step the format down for a start; the resolved `--kv` in the
   lane's run config (`/data/install/strata-qwen4-35b-a3b-ud-q8_k_xl.json`) is the check.
-- **Drafter.** MTP only — DFlash2 is Flash-Next-only. Setup builds the runtime at install (`mtp-rt`, 923 MiB)
-  from the pinned public `Qwen/Qwen4-35B-A3B` revision by range requests; Unsloth's `MTP/` sidecar is no longer
-  downloaded. The lanes pin `DRAFTING=mtp`; `--spec K` is 3 on every card.
+- **Drafter.** MTP only — DFlash2 is Flash-Next-only. A fresh tree's first entrypoint start **defers** the draft
+  layer (upstream's rule for a Load/Prepare of files already on disk with Drafting Auto), and the entrypoint has
+  no MTP env. The init pass therefore runs one direct launch with `--mtp on` (below); setup builds `mtp-rt`
+  (~923 MiB) from the pinned public `Qwen/Qwen4-35B-A3B` revision by range requests, and the lane's
+  `DRAFTING=mtp` then serves with it (`--spec 3`; the engine logs "draft layer loaded (native Q8_0/Q8_0), 926 MiB
+  of VRAM"). Unsloth's `MTP/` sidecar is not downloaded.
 - **Vision.** The Qwen4 tower is the same family as Flash-Next's (patch 16, hidden 1152, depth 27, spatial merge
-  2), with a smaller output projection (2048 vs 2560), so the lanes carry the same picture budget:
-  `VISION_TOKENS=8192 VISION_MIN_TOKENS=1024` through the entrypoint fork, one token per 1024 px.
+  2), with a smaller output projection (2048 vs 2560); for GGUF builds its reader runs on the **CPU**
+  (`"gpu": false`). The lanes carry the same picture budget as Flash-Next, `VISION_TOKENS=8192` and
+  `VISION_MIN_TOKENS=1024` (one token per 1024 px), written by the entrypoint fork; the running reader carries
+  `--max-tokens 8192 --min-tokens 1024` (verified 20261205).
+- **Init pass and lane reuse.** The lane entries omit `MODEL_PATH`; only the one-time init pass sets it. The
+  Qwen4 install names its prepared trunk view — a `.gguf` under `<data>` — and the launcher does not reuse a
+  `--model-path` launch whose config names a `.gguf` outside that folder (C08), so a lane that kept
+  `MODEL_PATH` would re-run setup (and re-hash 40.5 GB) at every start. After the init pass, the run config's
+  `"gpu"` must name the asked card list (`[0, 1]`): the q4 installer writes only the main card (`"gpu": 0`) and
+  the entrypoint's card guard deletes a record whose `gpu` differs from `GPUS`, which would also force setup
+  every start. Both are upstream gaps for this family — re-check them on an engine/upgrade. With the record
+  normalized and `MODEL_PATH` gone, a start reuses the install (≈35 s cold, no setup) and the entrypoint's
+  vision patch sticks.
 - **Served name.** Both lanes report `qwen4-35b-a3b-ud-q8_k_xl` (the build's family+quant `model_key`,
   lowercased), not the folder or file name, so both entries set `useModelName` for the strict name check.
 - **Prepared files.** The install writes a trunk view (~38.8 GB), the pack (~3.6 GB) and the MTP runtime into
@@ -349,6 +364,68 @@ same basic bring-up configuration.
 - **`LOOP`.** `LOOP=on|off` is a Qwen4-35B-A3B-only launch option (a 2-step looped transformer: slower, and
   upstream says higher quality with much less thinking). Upstream marks it for "Strata's own builds"; the lanes
   leave it unset (off) until it is checked against a custom Unsloth `MODEL_PATH` install.
+
+### Qwen4 init pass
+
+Run once per lane, outside llama-swap, before the lane is used; the swap lane reuses the prepared tree. The
+command below is lane 1 (Unsloth); lane 2 uses its own `/data` tree
+(`/mnt/unenc-xfs/strata/sc117-qwen4-35b-a3b`) and `MODEL_PATH=/models/strata/sc117-qwen4-35b-a3b`. Wait for
+"Strata is serving.", then stop the container. The first pass hashes the shards once and writes the trunk view,
+pack and profile (~39 GB).
+
+```sh
+docker run -d --name strata-init-qwen4 --init --rm \
+  --device /dev/kfd --device /dev/dri \
+  --group-add "$(getent group video | cut -d: -f3)" \
+  --group-add "$(getent group render | cut -d: -f3)" \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120 \
+  -p 127.0.0.1:18080:18080 --entrypoint /entry-local.sh -e PORT=18080 \
+  -v /mnt/unenc-xfs/llm-ops/deploy/strata/entrypoint-local.sh:/entry-local.sh:ro \
+  -v /mnt/unenc-xfs/llm-ops/templates:/templates:ro \
+  -v /mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b:/data -v /mnt/unenc-xfs/models:/models:z \
+  -e FAMILY=qwen4-35b-a3b -e MODEL=UD-Q8_K_XL -e CONTEXT=512k \
+  -e GPUS=0,1 -e PARALLEL=1 \
+  -e MODEL_PATH=/models/strata/unsloth-qwen4-35b-a3b \
+  -e STRATA_HIPBLASLT_TABLE=on \
+  -e CHAT_TEMPLATE_PATH=/templates/qwen4/35B-A3B-chat-template-fixed.jinja \
+  -e VISION_TOKENS=8192 -e VISION_MIN_TOKENS=1024 \
+  -e DRAFTING=mtp -e STRATA_SET="kv=int8" \
+  ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x
+```
+
+Then build the MTP runtime with one direct launch that names it (`--mtp on`, and **always** `--data-dir
+/data/Strata-data` — a direct launch without it picks another data root). `--no-tui` returns after the health
+check, so the container stops on its own:
+
+```sh
+docker run -d --name strata-mtp-qwen4 --init --rm \
+  --device /dev/kfd --device /dev/dri \
+  --group-add "$(getent group video | cut -d: -f3)" \
+  --group-add "$(getent group render | cut -d: -f3)" \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120 \
+  -p 127.0.0.1:18080:18080 \
+  -v /mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b:/data -v /mnt/unenc-xfs/models:/models:z \
+  --entrypoint /opt/strata/terminal/bin/strata \
+  ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x \
+  launch --family qwen4-35b-a3b --model UD-Q8_K_XL --context 512k \
+    --gpu 0,1 --parallel 1 --model-path /models/strata/unsloth-qwen4-35b-a3b \
+    --data-dir /data/Strata-data --mtp on --drafting mtp --vision on --set kv=int8 \
+    --no-api-key --access lan --port 18080 --no-tui
+```
+
+Finally normalize the run config's card list once (the q4 installer writes the main card only; without this the
+entrypoint's card guard re-runs setup at every start):
+
+```sh
+sudo python3 - <<'PY'
+import json
+p = "/mnt/unenc-xfs/strata/unsloth-qwen4-35b-a3b/install/strata-qwen4-35b-a3b-ud-q8_k_xl.json"
+d = json.load(open(p)); d["gpu"] = [0, 1]; d["gpus_asked"] = True
+json.dump(d, open(p, "w"), indent=1)
+PY
+```
 
 ## The DeepSeek lane (moved to Maya)
 
