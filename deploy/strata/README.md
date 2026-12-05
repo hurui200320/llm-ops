@@ -1,39 +1,38 @@
 # Strata (AMD / HIP) deployment
 
-The Strata image the lanes run is **our own build**, `ghcr.io/hurui200320/llm-ops-strata:0.2.24-rocm-gfx110x`,
+The Strata image the lanes run is **our own build**, `ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x`,
 made by [`.github/workflows/strata-image.yml`](../../.github/workflows/strata-image.yml). It carries upstream's
-Terminal 0.2.24 (serve + the GGUF preparation tools and the `strata` CLI), upstream's signed-feed 0.1.72 Qwen engine
+Terminal 0.2.27 (serve + the GGUF preparation tools and the `strata` CLI), upstream's signed-feed 0.1.73 Qwen engine
 package, the picture reader (`strata-vision`, CPU and GPU), and the ROCm runtime for the whole RDNA 3
 dGPU family (gfx1100 = RX 7900 XTX/XT, gfx1101 = RX 7800/7700 XT, gfx1102 = RX 7600) — byte for byte what
 upstream's own `tools/docker/build.sh` assembles from the same tag; nothing is added. The host needs only the
 `amdgpu` kernel driver: no ROCm, no compiler.
 
-0.2.24 (Terminal 0.2.24; Control and every engine share 0.1.72, Strata's own code — no ggml and no llama.cpp
-matrix kernels; the picture reader is Strata's own too) keeps the **RDNA3 default-on kernel suites** that 0.2.19
-turned on (`gfx11_extra.hpp`, unchanged since): ~24 bitwise-exact prompt/decode switches and 12 KL-validated
-matrix-core switches (`STRATA_HIP_WMMA`, `STRATA_PF_F16=2`, `STRATA_PF_P1A_L2`, `STRATA_DFLASH_WMMA`,
-`STRATA_HIP_FAST_DEC`, …) — upstream measured 1.44–2.10x faster prefill and +17–22% faster decode on RX 7900 XT.
-Opt-outs: `STRATA_GFX11_DEFAULTS=0` (all), `STRATA_GFX11_WMMA_DEFAULTS=0` (only the rounding-changing half), and
-any switch set in `STRATA_SET` still wins (none of ours collide). `PcieAuto` stays default-on for discrete RDNA3
-and the bare `--prefill auto` prompt-chunk ceiling is 32,768 on Linux. In 0.2.24 for the lanes (the 0.2.22 → 0.2.24
-jump; the Linux Qwen engine was unchanged in 0.2.23): **`--deterministic`** / `STRATA_DETERMINISTIC=1` (opt-in
-same-answer-every-run mode, off by default, ~2–3% decode cost); **#7245** — an engine crash is reported as an
-engine fault instead of being blamed on RAM; **#7075** — the CPU 4-row expert dot kernels turn on from two tokens
-per expert call (`STRATA_DOT_X4=0` restores 0.2.22); the **clean-room provenance rewrite** of the x86 CPU expert
-dots / kq dots and of the split engine's HIP iqdot (the split engine is inert here; upstream A/B on an A6000
-IQ3_S with `--expert-cache 1500` measured identical answers); Strata's own absorbed-MLA kernels (MLA models only
-— Flash-Next is not one); the mgpu phase-0 foundation (no engine behaviour change; peer autonomous is opt-in,
-sm_120-gated, and its guard excludes HIP); and the Inkling/Hy4 feature round (DFlash 2 drafter, RTX 50 fast
-mode, FP8 `--kv auto` on NVIDIA, Hy4-Flash GGUF, new app) — none of it reaches this image's gfx1100 Qwen paths,
-and AMD keeps FP16 K/V under `--kv auto` (the lanes pin `kv=int8` anyway). A request that names no sampling keeps
-the model card's values under MTP (#7070, unchanged); Control's RAM-based conversation-cache auto-sizing (#7044)
-is still kept out by the lanes' explicit `conversation-cache-mib=8192`. DFlash2
-**still refuses beside `--pipeline-windows`** — the lanes stay on MTP. On the serve side, Claude Code's
+0.2.27 (Terminal 0.2.27; Control 0.1.74.2, which the image does not carry; the Qwen engine is 0.1.73, Strata's own
+code — no ggml and no llama.cpp matrix kernels; the picture reader is Strata's own too) keeps the **RDNA3
+default-on kernel suites** that 0.2.19 turned on (`gfx11_extra.hpp`, unchanged since): ~24 bitwise-exact
+prompt/decode switches and 12 KL-validated matrix-core switches (`STRATA_HIP_WMMA`, `STRATA_PF_F16=2`,
+`STRATA_PF_P1A_L2`, `STRATA_DFLASH_WMMA`, `STRATA_HIP_FAST_DEC`, …) — upstream measured 1.44–2.10x faster prefill
+and +17–22% faster decode on RX 7900 XT. Opt-outs: `STRATA_GFX11_DEFAULTS=0` (all), `STRATA_GFX11_WMMA_DEFAULTS=0`
+(only the rounding-changing half), and any switch set in `STRATA_SET` still wins (none of ours collide).
+`PcieAuto` stays default-on for discrete RDNA3 and the bare `--prefill auto` prompt-chunk ceiling is 32,768 on
+Linux. The 0.2.25–0.2.27 round is the other engines' round — 0.2.25 added Ling-3.2-Air (its own `strata-ling32`)
+and moved every engine to 0.1.73, 0.2.26 added Qwen4-35B-A3B (`strata-q4-lite` 0.1.74) while the Qwen engine
+stayed 0.1.73, and 0.2.27 is a Control/Terminal stamp with no engine changes — so for Flash-Next on gfx1100 the
+0.1.72 → 0.1.73 engine delta is diagnostics only: the CPU expert-pool stall report now dumps per-thread stacks
+(SIGUSR2 + backtrace) and `/proc` thread states (evidence for the 20261121 watchdog stall, should it recur).
+Ling's absorbed-MLA kernels, the Inkling elastic VRAM guard and the Ling 16-KiB zstd reader path are other
+models' paths; #7884 (the long-chat crash, fixed in the feed's q4-lite 0.1.74.1 packages) is strata-q4-lite-only.
+Nothing default-on changed for gfx1100, and AMD keeps FP16 K/V under `--kv auto` (the lanes pin `kv=int8`
+anyway). A request that names no sampling keeps the model card's values under MTP (#7070); Control's RAM-based
+conversation-cache auto-sizing (#7044) is still kept out by the lanes' explicit `conversation-cache-mib=8192`.
+DFlash2 **still refuses beside `--pipeline-windows`** — the lanes stay on MTP. On the serve side, Claude Code's
 per-request `x-anthropic-billing-header` stamp is pinned llama.cpp-style, so agent prompts keep their
 conversation-cache reuse past the first 16K; `preserve_thinking` is still silently dropped by the OpenAI path (the
-0.2.17 `:npt` finding, [notes/strata.md](../../notes/strata.md) 20261121, re-checked on 0.2.22). Hy4-Flash's and
-Inkling 2 Mini's shape engines live in the signed feed but are **not** staged into this image. The layer split
+0.2.17 `:npt` finding, [notes/strata.md](../../notes/strata.md) 20261121, re-checked on 0.2.22). The layer split
 still trims each card's dense weights (#4522) and cuts long prompts into equal ≥5,400/6,144-token pieces.
+Hy4-Flash's, Inkling's, Ling's and Qwen4's shape engines live in the signed feed but are **not** staged into this
+image.
 
 We build our own image because upstream publishes no Docker images. See "Building the image" and the pins below;
 historical context and upgrade records are in [notes/strata.md](../../notes/strata.md). (Until 2026-11-04 the image
@@ -43,14 +42,15 @@ also carried our gfx110x `strata-dsv41` DeepSeek engine; the DeepSeek lane moved
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-strata:0.2.24-rocm-gfx110x` (Terminal `v0.2.24` / Control `0.1.72`,
-engine `0.1.72` rx7900; the 0.2.24 feed — sequence 140 — lists the 0.1.72 packages as assets of the same release,
-which is what the workflow's `ENGINE_RELEASE` resolves them through; Control and the Qwen engine share one number,
-while the Hy4 package stays 0.1.67).
+Current image: `ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x` (Terminal `v0.2.27` / Control `0.1.74.2`,
+engine `0.1.73` rx7900; the 0.2.27 feed — sequence 145 — lists the 0.1.73 packages as assets of the `v0.2.25`
+release, which is what the workflow's `ENGINE_RELEASE` resolves them through; Control and the Qwen engine no
+longer share one number — Control moved to 0.1.74.x in the Qwen4 round while the Qwen engine stayed 0.1.73, and
+the Hy4 package stays 0.1.67).
 Digests, package hashes, and verification records are in
 [notes/strata.md](../../notes/strata.md); the workflow `env:` block pins the build inputs.
 
-- **Engine folder**: `/opt/strata/components/engine/0.1.72-linux-x86_64-hip-rx7900` (upstream names
+- **Engine folder**: `/opt/strata/components/engine/0.1.73-linux-x86_64-hip-rx7900` (upstream names
   the folder without the `strata-engine-` prefix; reference the engine as `component:strata-engine`,
   never by path).
 - **Package inventory**: the rx7900 package is verified by the workflow gate (archs gfx1100/1101/1102, manifest,
@@ -62,7 +62,7 @@ Digests, package hashes, and verification records are in
   hipBLASLt 1.2.0; the workflow gate pins this version until a package re-tunes it). On gfx1100 the table is
   **opt-in**: pass `STRATA_HIPBLASLT_TABLE=on` as a **container environment variable** (`-e`), **not** inside
   `STRATA_SET` (see "The hipBLASLt tuning table").
-- **gfx11 default suites (engine 0.1.72, in since 0.1.65)**: on gfx1100 the engine applies its discrete-RDNA3 exact + WMMA switch
+- **gfx11 default suites (engine 0.1.73, in since 0.1.65)**: on gfx1100 the engine applies its discrete-RDNA3 exact + WMMA switch
   suites by itself and logs them at start (`gfx11 (RDNA3): N … switches on by default`). Nothing in the lanes'
   `STRATA_SET` collides — a switch we set is kept — so no lane change is needed. To A/B the matrix-core half:
   `STRATA_GFX11_WMMA_DEFAULTS=0` (container env); to A/B everything: `STRATA_GFX11_DEFAULTS=0`.
@@ -98,7 +98,7 @@ docker run -d --name strata-init --init --rm \
   -e VISION_TOKENS=8192 -e VISION_MIN_TOKENS=1024 \
   -e DRAFTING=mtp \
   -e STRATA_SET="kv=int8 vram-reserve-mib=1536 vram-reserve-later-mib=1024 resident-budget-gib=28 prompt-cache-spread=on conversation-cache-mib=8192 conversation-cache-slots=8 pipeline-windows=2 layer-split=26 trim-stage-weights=on spec-min-p=0.7 STRATA_SCORES_THREAD=1" \
-  ghcr.io/hurui200320/llm-ops-strata:0.2.24-rocm-gfx110x
+  ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x
 docker logs -f strata-init    # wait for one-time setup to finish, then stop the container
 ```
 
@@ -167,7 +167,7 @@ docker run -it --rm \
   --group-add "$(getent group video | cut -d: -f3)" \
   --group-add "$(getent group render | cut -d: -f3)" \
   -v /mnt/unenc-xfs/strata/ISTA-DASLab-Flash-Next:/data -v /mnt/unenc-xfs/models:/models:z \
-  ghcr.io/hurui200320/llm-ops-strata:0.2.24-rocm-gfx110x sh
+  ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x sh
 ```
 
 Any command replaces the server start (`docker run … image strata launch --help`, `… image sh`).
@@ -204,8 +204,9 @@ summary carries the digests, which are recorded in [notes/strata.md](../../notes
 `tools/docker/build.sh` stages the Terminal's `metal/tools` scripts itself (upstream `5d37280d`, in since v0.2.12)
 and the vendored gguf-py folder itself (in since v0.2.17). v0.2.16's packages bundle
 `libatomic.so.1` themselves (`tools/packaging/notices/libatomic.txt`), so the 0.2.15 verify-gate patch is gone. The
-Terminal sources pair with the sequence-140 signed feed, whose engine packages are assets of the `v0.2.24` release;
-the feed's hy4/inkling2 shape packages download into `pkgs/shapes/` but nothing stages them.
+Terminal sources pair with the sequence-145 signed feed, whose engine packages are assets of the `v0.2.25`
+release; the feed's hy4/inkling2/ling32/q4_lite shape packages download into `pkgs/shapes/` but nothing stages
+them.
 
 A local build is those same steps run by hand (Docker + network, no GPU): run upstream's
 `tools/docker/fetch-engines.py` and `tools/docker/build.sh`.
@@ -213,11 +214,11 @@ A local build is those same steps run by hand (Docker + network, no GPU): run up
 A plain upstream image (what the workflow produces) builds with:
 
 ```sh
-git -C <strata-checkout> worktree add /tmp/strata-v0.2.24 v0.2.24
-tar -xzf strata-engine-0.1.72-linux-x86_64-hip-rx7900.tar.gz -C <empty-dir>
-/tmp/strata-v0.2.24/tools/docker/build.sh --flavor hip \
-  --engine <empty-dir> --repo /tmp/strata-v0.2.24 \
-  --version 0.2.24 --tag strata:0.2.24-rocm-gfx110x-local
+git -C <strata-checkout> worktree add /tmp/strata-v0.2.27 v0.2.27
+tar -xzf strata-engine-0.1.73-linux-x86_64-hip-rx7900.tar.gz -C <empty-dir>
+/tmp/strata-v0.2.27/tools/docker/build.sh --flavor hip \
+  --engine <empty-dir> --repo /tmp/strata-v0.2.27 \
+  --version 0.2.27 --tag strata:0.2.27-rocm-gfx110x-local
 ```
 
 Needs network (base image + the terminal's pinned CPython 3.12 and hash-locked wheels). `--ctx-only` keeps the

@@ -11,7 +11,7 @@ name: strata-image
 #      engine is byte-identical to what upstream puts in its own images;
 #   2. builds the image with upstream's tools/docker/build.sh from the same tag, and smoke-tests it in-image.
 #
-# The result is what an upstream 0.2.24-rocm-gfx110x build assembles: the released package and the Terminal from the
+# The result is what an upstream 0.2.27-rocm-gfx110x build assembles: the released package and the Terminal from the
 # same tag, no local deviations.
 # (History: v0.2.11 needed one build-context patch — upstream fix 5d37280d, which makes tools/docker/build.sh stage
 # the metal/tools/ sources its own package_terminal.py copies; v0.2.12 contains it. 0.2.14's docker/ then changed on
@@ -51,36 +51,37 @@ on:
 env:
   IMAGE: ghcr.io/hurui200320/llm-ops-strata
   STRATA_REPO: Niko1221/Strata
-  # Terminal sources and the Dockerfile. v0.2.24 spans two upstream releases after 0.2.22: 0.2.23 was the
-  # Inkling-2-Mini round (Inkling engines 0.1.70, NVIDIA Inkling 0.1.71; the Windows/Mac Qwen engines went to
-  # 0.1.70 for the Windows GGUF start crash #7131/#7155/#7206, while the Linux/aarch64 Qwen engines stayed
-  # 0.1.69 — no changes, nothing downloaded for them), and 0.2.24 is Terminal 0.2.24 / Control 0.1.72 with
-  # every engine (Qwen and Inkling, every backend) at 0.1.72. For this box (2x7900XTX, Qwen3.8 Flash-Next
-  # IQ3_S, layer split 26) the jump 0.1.69 → 0.1.72 lands: #7245 (an engine crash is reported as an engine
-  # fault, not blamed on RAM); #7075 (the CPU 4-row expert dot kernels turn on from two tokens per expert
-  # call; STRATA_DOT_X4=0 restores 0.2.22); the clean-room provenance rewrite of the x86 CPU expert dots and
-  # kq dots and of the split engine's HIP iqdot (the split engine is inert here; upstream A/B on an A6000
-  # IQ3_S with --expert-cache 1500 measured identical answers); Strata's own absorbed-MLA kernels (MLA models
-  # only — Flash-Next is not one); the mgpu phase-0 foundation (no engine behaviour change; peer autonomous is
-  # opt-in, sm_120-gated, and the guard excludes HIP); and new opt-ins only: --deterministic /
-  # STRATA_DETERMINISTIC=1, --kv-prealloc (#6770, Inkling CUDA path), --tail-role-token (#7241, Inkling),
-  # --fast-kernels (R9700). The --kv auto default keeps FP16 on AMD, and the lanes pin kv=int8 in STRATA_SET
-  # anyway. Nothing default-on changed for gfx1100 Qwen. build.sh, fetch-engines.py and entrypoint.sh are
-  # byte-unchanged v0.2.22..v0.2.24 (Dockerfile.src changed only in the CUDA source-build stages build.sh does
-  # not render), so this stays a plain upstream build and the entrypoint fork re-applies as-is
-  # (deploy/strata/entrypoint-local.sh).
-  STRATA_REF: v0.2.24
-  # The RELEASE that carries the signed feed and the Qwen engine packages. 0.2.24's feed (sequence 140) lists
-  # the 0.1.72 packages as assets of this same release: strata-engine-0.1.72-linux-x86_64-hip-rx7900.tar.gz
-  # (277,663,518 B, sha256 b842d863…, manifest 89655839…, build_id de049c2208cb+rocm, 1,166,577,436 B
+  # Terminal sources and the Dockerfile. v0.2.27 spans three upstream releases after 0.2.24: 0.2.25 added
+  # Ling-3.2-Air (its own strata-ling32 engine) and moved Control and every engine (Qwen, Inkling, Ling, every
+  # backend) to 0.1.73; 0.2.26 added Qwen4-35B-A3B with its own strata-q4-lite engine (0.1.74) while the Qwen
+  # engine stayed 0.1.73; 0.2.27 is Terminal 0.2.27 / Control 0.1.74.2 with no engine changes (the Dec 5 feed
+  # update — Control 0.1.74.4 and the strata-q4-lite 0.1.74.1 long-chat crash fix #7884 — is feed-delivered and
+  # not in the tag). For this box (2x7900XTX, Qwen3.8 Flash-Next IQ3_S, layer split 26) the 0.1.72 → 0.1.73
+  # engine delta is diagnostics only: the CPU expert-pool stall report dumps per-thread stacks (SIGUSR2 +
+  # backtrace) and /proc thread states (evidence for the 20261121 watchdog stall, should it recur). Ling's
+  # absorbed-MLA kernels, the Inkling elastic VRAM guard and the Ling 16-KiB zstd reader path are other models'
+  # paths; #7884 is strata-q4-lite-only (Qwen4 elastic KV on gfx1030) and q4-lite is not staged. Nothing
+  # default-on changed for gfx1100 (gfx11_extra.hpp byte-identical; the only new tuning table in the range is
+  # gfx1151-hipblaslt-100401). DFlash2 still refuses beside --pipeline-windows (generate.cpp unchanged), so the
+  # lanes stay MTP. --kv auto keeps FP16 on AMD, and the lanes pin kv=int8 in STRATA_SET anyway. build.sh and
+  # entrypoint.sh are byte-unchanged v0.2.24..v0.2.27, so this stays a plain upstream build and the entrypoint
+  # fork re-applies as-is (deploy/strata/entrypoint-local.sh). fetch-engines.py output gained optional
+  # ling32/q4_lite columns (the gate's cut -f1/-f3 parsing is unaffected) and the fetch now also pulls the
+  # feed's ling32 0.1.73 and q4-lite 0.1.74.1 shape packages into pkgs/shapes/ — nothing stages them.
+  STRATA_REF: v0.2.27
+  # The RELEASE that carries the signed feed; the Qwen engine package it names may be an asset of an older
+  # release (fetch-engines.py follows the feed's absolute URL). 0.2.27's feed (sequence 145) lists the 0.1.73
+  # packages as assets of the v0.2.25 release: strata-engine-0.1.73-linux-x86_64-hip-rx7900.tar.gz
+  # (277,724,395 B, sha256 710a34c2…, manifest 772f9afd…, build_id 5fc48465d8f7+rocm, 1,166,784,925 B
   # installed). The feed's Ed25519 signature and the package (size, SHA-256, manifest hash, every file) are
-  # verified below. The feed also lists the strata-hy4 0.1.67 (from the v0.2.21 release) and strata-inkling
-  # 0.1.72 shape engines for this flavor, and fetch-engines.py downloads them into pkgs/shapes/ as well —
-  # they are NOT staged into the image (the build step passes only --engine). The engine folder name changes
-  # (0.1.69 → 0.1.72), so each lane runs one setup pass (packs and the MTP layer are reused). hipBLASLt is
-  # expected unchanged — the gate below re-checks hipBLASLt 100200 + the tuning table (the feed does not name
-  # the version, so CI is the arbiter; the 0.2.23/0.2.24 notes name no re-tune).
-  ENGINE_RELEASE: v0.2.24
+  # verified below. The feed also lists the strata-hy4 0.1.67 (from the v0.2.21 release), strata-inkling 0.1.73,
+  # strata-ling32 0.1.73 and strata-q4-lite 0.1.74.1 shape engines for this flavor, and fetch-engines.py
+  # downloads them into pkgs/shapes/ as well — they are NOT staged into the image (the build step passes only
+  # --engine). The engine folder name changes (0.1.72 → 0.1.73), so each lane runs one setup pass (packs and
+  # the MTP layer are reused). hipBLASLt is expected unchanged — the gate below re-checks hipBLASLt 100200 +
+  # the tuning table (the feed does not name the version, so CI is the arbiter; the 0.2.25–0.2.27 notes name
+  # no re-tune).
+  ENGINE_RELEASE: v0.2.27
   # hipBLASLt version the package's gfx1100 tuning table must match (BUILD.json hipblaslt_version).
   HIPBLASLT_TABLE_VERSION: "100200"
 
