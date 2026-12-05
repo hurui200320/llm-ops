@@ -1,14 +1,14 @@
 # Strata (AMD / HIP) deployment
 
-The Strata image the lanes run is **our own build**, `ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x`,
+The Strata image the lanes run is **our own build**, `ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x`,
 made by [`.github/workflows/strata-image.yml`](../../.github/workflows/strata-image.yml). It carries upstream's
-Terminal 0.2.27 (serve + the GGUF preparation tools and the `strata` CLI), upstream's signed-feed 0.1.73 Qwen engine
+Terminal 0.2.28 (serve + the GGUF preparation tools and the `strata` CLI), upstream's signed-feed 0.1.73 Qwen engine
 package, the picture reader (`strata-vision`, CPU and GPU), and the ROCm runtime for the whole RDNA 3
 dGPU family (gfx1100 = RX 7900 XTX/XT, gfx1101 = RX 7800/7700 XT, gfx1102 = RX 7600) — byte for byte what
 upstream's own `tools/docker/build.sh` assembles from the same tag; nothing is added. The host needs only the
 `amdgpu` kernel driver: no ROCm, no compiler.
 
-0.2.27 (Terminal 0.2.27; Control 0.1.74.2, which the image does not carry; the Qwen engine is 0.1.73, Strata's own
+0.2.28 (Terminal 0.2.28; Control 0.1.75.0, which the image does not carry; the Qwen engine is 0.1.73, Strata's own
 code — no ggml and no llama.cpp matrix kernels; the picture reader is Strata's own too) keeps the **RDNA3
 default-on kernel suites** that 0.2.19 turned on (`gfx11_extra.hpp`, unchanged since): ~24 bitwise-exact
 prompt/decode switches and 12 KL-validated matrix-core switches (`STRATA_HIP_WMMA`, `STRATA_PF_F16=2`,
@@ -16,9 +16,10 @@ prompt/decode switches and 12 KL-validated matrix-core switches (`STRATA_HIP_WMM
 and +17–22% faster decode on RX 7900 XT. Opt-outs: `STRATA_GFX11_DEFAULTS=0` (all), `STRATA_GFX11_WMMA_DEFAULTS=0`
 (only the rounding-changing half), and any switch set in `STRATA_SET` still wins (none of ours collide).
 `PcieAuto` stays default-on for discrete RDNA3 and the bare `--prefill auto` prompt-chunk ceiling is 32,768 on
-Linux. The 0.2.25–0.2.27 round is the other engines' round — 0.2.25 added Ling-3.2-Air (its own `strata-ling32`)
+Linux. The 0.2.25–0.2.28 round is the other engines' round — 0.2.25 added Ling-3.2-Air (its own `strata-ling32`)
 and moved every engine to 0.1.73, 0.2.26 added Qwen4-35B-A3B (`strata-q4-lite` 0.1.74) while the Qwen engine
-stayed 0.1.73, and 0.2.27 is a Control/Terminal stamp with no engine changes — so for Flash-Next on gfx1100 the
+stayed 0.1.73, and 0.2.27/0.2.28 are Control/Terminal stamps with no engine changes for Linux AMD (0.2.28 is the
+downloads/app round; its only new package is the Mac q4-lite 0.1.74.1) — so for Flash-Next on gfx1100 the
 0.1.72 → 0.1.73 engine delta is diagnostics only: the CPU expert-pool stall report now dumps per-thread stacks
 (SIGUSR2 + backtrace) and `/proc` thread states (evidence for the 20261121 watchdog stall, should it recur).
 Ling's absorbed-MLA kernels, the Inkling elastic VRAM guard and the Ling 16-KiB zstd reader path are other
@@ -26,7 +27,9 @@ models' paths; #7884 (the long-chat crash, fixed in the feed's q4-lite 0.1.74.1 
 Nothing default-on changed for gfx1100, and AMD keeps FP16 K/V under `--kv auto` (the lanes pin `kv=int8`
 anyway). A request that names no sampling keeps the model card's values under MTP (#7070); Control's RAM-based
 conversation-cache auto-sizing (#7044) is still kept out by the lanes' explicit `conversation-cache-mib=8192`.
-DFlash2 **still refuses beside `--pipeline-windows`** — the lanes stay on MTP. On the serve side, Claude Code's
+DFlash2 **still refuses beside `--pipeline-windows`** — the lanes stay on MTP (and 0.2.28's entrypoint `DRAFTING
+auto` no longer downloads a drafter at a start; the lanes pin `mtp`, which fetches once and is already on both
+data trees). On the serve side, Claude Code's
 per-request `x-anthropic-billing-header` stamp is pinned llama.cpp-style, so agent prompts keep their
 conversation-cache reuse past the first 16K; `preserve_thinking` is still silently dropped by the OpenAI path (the
 0.2.17 `:npt` finding, [notes/strata.md](../../notes/strata.md) 20261121, re-checked on 0.2.22). The layer split
@@ -42,11 +45,11 @@ also carried our gfx110x `strata-dsv41` DeepSeek engine; the DeepSeek lane moved
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x` (Terminal `v0.2.27` / Control `0.1.74.2`,
-engine `0.1.73` rx7900; the 0.2.27 feed — sequence 145 — lists the 0.1.73 packages as assets of the `v0.2.25`
+Current image: `ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x` (Terminal `v0.2.28` / Control `0.1.75.0`,
+engine `0.1.73` rx7900; the 0.2.28 feed — sequence 147 — lists the 0.1.73 packages as assets of the `v0.2.25`
 release, which is what the workflow's `ENGINE_RELEASE` resolves them through; Control and the Qwen engine no
-longer share one number — Control moved to 0.1.74.x in the Qwen4 round while the Qwen engine stayed 0.1.73, and
-the Hy4 package stays 0.1.67).
+longer share one number — Control moved to 0.1.74.x/0.1.75 in the Qwen4 and downloads rounds while the Qwen
+engine stayed 0.1.73, and the Hy4 package stays 0.1.67).
 Digests, package hashes, and verification records are in
 [notes/strata.md](../../notes/strata.md); the workflow `env:` block pins the build inputs.
 
@@ -98,7 +101,7 @@ docker run -d --name strata-init --init --rm \
   -e VISION_TOKENS=8192 -e VISION_MIN_TOKENS=1024 \
   -e DRAFTING=mtp \
   -e STRATA_SET="kv=int8 vram-reserve-mib=1536 vram-reserve-later-mib=1024 resident-budget-gib=28 prompt-cache-spread=on conversation-cache-mib=8192 conversation-cache-slots=8 pipeline-windows=2 layer-split=26 trim-stage-weights=on spec-min-p=0.7 STRATA_SCORES_THREAD=1" \
-  ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x
+  ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x
 docker logs -f strata-init    # wait for one-time setup to finish, then stop the container
 ```
 
@@ -167,7 +170,7 @@ docker run -it --rm \
   --group-add "$(getent group video | cut -d: -f3)" \
   --group-add "$(getent group render | cut -d: -f3)" \
   -v /mnt/unenc-xfs/strata/ISTA-DASLab-Flash-Next:/data -v /mnt/unenc-xfs/models:/models:z \
-  ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x sh
+  ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x sh
 ```
 
 Any command replaces the server start (`docker run … image strata launch --help`, `… image sh`).
@@ -204,7 +207,7 @@ summary carries the digests, which are recorded in [notes/strata.md](../../notes
 `tools/docker/build.sh` stages the Terminal's `metal/tools` scripts itself (upstream `5d37280d`, in since v0.2.12)
 and the vendored gguf-py folder itself (in since v0.2.17). v0.2.16's packages bundle
 `libatomic.so.1` themselves (`tools/packaging/notices/libatomic.txt`), so the 0.2.15 verify-gate patch is gone. The
-Terminal sources pair with the sequence-145 signed feed, whose engine packages are assets of the `v0.2.25`
+Terminal sources pair with the sequence-147 signed feed, whose engine packages are assets of the `v0.2.25`
 release; the feed's hy4/inkling2/ling32/q4_lite shape packages download into `pkgs/shapes/` but nothing stages
 them.
 
@@ -214,11 +217,11 @@ A local build is those same steps run by hand (Docker + network, no GPU): run up
 A plain upstream image (what the workflow produces) builds with:
 
 ```sh
-git -C <strata-checkout> worktree add /tmp/strata-v0.2.27 v0.2.27
+git -C <strata-checkout> worktree add /tmp/strata-v0.2.28 v0.2.28
 tar -xzf strata-engine-0.1.73-linux-x86_64-hip-rx7900.tar.gz -C <empty-dir>
-/tmp/strata-v0.2.27/tools/docker/build.sh --flavor hip \
-  --engine <empty-dir> --repo /tmp/strata-v0.2.27 \
-  --version 0.2.27 --tag strata:0.2.27-rocm-gfx110x-local
+/tmp/strata-v0.2.28/tools/docker/build.sh --flavor hip \
+  --engine <empty-dir> --repo /tmp/strata-v0.2.28 \
+  --version 0.2.28 --tag strata:0.2.28-rocm-gfx110x-local
 ```
 
 Needs network (base image + the terminal's pinned CPython 3.12 and hash-locked wheels). `--ctx-only` keeps the

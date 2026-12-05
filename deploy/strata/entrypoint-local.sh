@@ -1,15 +1,16 @@
 #!/bin/sh
 # Fork of upstream's /opt/strata/entrypoint.sh for the llm-ops llama-swap lane.
 #
-# Changes from upstream v0.2.27 (image
-# ghcr.io/hurui200320/llm-ops-strata:0.2.27-rocm-gfx110x, terminal 0.2.27 / engine
+# Changes from upstream v0.2.28 (image
+# ghcr.io/hurui200320/llm-ops-strata:0.2.28-rocm-gfx110x, terminal 0.2.28 / engine
 # 0.1.73; upstream tools/docker/entrypoint.sh sha256
-# ce022f876d9f2866b44d4b503a63d167d184bce6de3f46ad050813c46c09923f — v0.2.20..v0.2.22
+# 2ffd5b5e793a37a26688ce463de3e9d9f10151eb5f7dad4a557afd1036ce53a7 — v0.2.20..v0.2.22
 # widened the model-file checks (.strata / .safetensors join .gguf, plus a
 # safetensors-index layout) and reworded the start message (FAMILY/MODEL) and
-# die(); v0.2.22..v0.2.27 did not touch the file at all. The key handling, the
-# HIP branch and the tune block are unchanged.
-# Upstream documents and forwards DRAFTING / DRAFT_VOCAB itself, and carries the
+# die(); 0.2.28 added the Qwen4-only LOOP env block and a DRAFTING doc note
+# (Auto uses a drafter already in /data and never downloads at a start), both
+# carried. The key handling, the HIP branch and the tune block are unchanged.
+# Upstream documents and forwards DRAFTING / DRAFT_VOCAB / LOOP itself, and carries the
 # python_usable() probe for the bundled Python (issue #4309), both unchanged. The
 # fork carries upstream's lines otherwise and makes four changes:
 #   1. When no API key is given, pass `--no-api-key` to `strata launch` instead of
@@ -62,7 +63,8 @@
 #   PARALLEL      requests answered at the same time, 1 to 8 (empty: fit to the card)
 #   VISION        off | on | gpu | cpu  (pictures; the picture reader file is downloaded with the model)
 #   KV            int8 | q4_0 | k8v4 | fp16  (conversation memory format)
-#   DRAFTING      auto | mtp | dflash2 | off  (which drafter guesses ahead)
+#   DRAFTING      auto | mtp | dflash2 | off  (which drafter guesses ahead; auto uses one that is already in /data and never downloads at a start, mtp / dflash2 name it and fetch it once)
+#   LOOP          on | off  (Loop (2 steps), Qwen4-35B-A3B only; off unless asked; another family: ignored with one line)
 #   DRAFT_VOCAB   cjk | en | cyrillic | fr | latin  (which tokens the drafter may guess; every one but cjk keeps English and code)
 #   GPU / GPUS    card numbers, e.g. 0 or 0,1 (empty or "all": the engine's choice)
 #   GPU_ROLES     a role for each card, e.g. 1=main,0=helper (main, helper or off; cards you do not name are off; not together with GPU / GPUS)
@@ -371,6 +373,18 @@ if [ -n "$roles" ]; then
 fi
 [ -n "${STRATA_SET:-}" ] && { for kv in $STRATA_SET; do set -- "$@" --set "$kv"; done; have=1; }
 [ -n "${DRAFTING:-}" ] && { set -- "$@" --drafting "$DRAFTING"; have=1; }
+# LOOP=on|off: Loop (2 steps), Qwen4-35B-A3B only, off unless asked. It goes through `launch --loop`, the same path the app and the Terminal use, so off really clears an earlier on in the saved
+# preset (the key, the flags in both spellings and the person's copy of them). Another family: said once and left out (the launcher would say it too).
+if [ -n "${LOOP:-}" ]; then
+  case "$(printf '%s' "$LOOP" | tr 'A-Z' 'a-z')" in
+    off|no|false|0) loop_word=off ;; on|yes|true|1) loop_word=on ;;
+    *) die "LOOP=$LOOP is not one of on, off." 2 ;;
+  esac
+  case "$(printf '%s' "${FAMILY:-}" | tr 'A-Z' 'a-z')" in
+    ""|qwen4*) set -- "$@" --loop "$loop_word"; have=1 ;;
+    *) say "LOOP=$LOOP is for Qwen4-35B-A3B only, so it is ignored for FAMILY=$FAMILY." ;;
+  esac
+fi
 [ -n "${DRAFT_VOCAB:-}" ] && { set -- "$@" --draft-vocab "$DRAFT_VOCAB"; have=1; }
 if [ -n "$key" ]; then
   set -- "$@" --api-key-env STRATA_LAUNCH_KEY
