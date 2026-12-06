@@ -23,5 +23,6 @@
   before chasing.
 + Bench GLM with ablation alias? Also remove the derisked lane bench result
   + speed, tool call, reasoning, coding
-+ Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache int8, 512K context with vision and MTP
++ Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache int8/q8, 512K context with vision and MTP
+  + Also try https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF IQ3S with llamacpp? F16 ngram, f16 (default) kv cache with 512k context with vision and MTP, can overflow to RAM? Need test. Also test kv cache f16 vs q8
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
