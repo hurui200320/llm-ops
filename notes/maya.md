@@ -945,6 +945,29 @@ placement, `--drafting auto` measured on the server's first requests), the new I
   `MAYA_Q4_CPU_LANE`/`_CPU_PROF`, the slot/snapshot set, `MAYA_Q4_DRAFT_IDS`), plus the Intel Arc SYCL work and
   the qwen4 CPU NUMA placement. The DS prefill regression (1.1.74 -> 1.1.84) carries over unchanged - no #1252
   follow-up landed in the range.
-- **Deployment**: `MAYA_REF: v1.2.1` in `.github/workflows/maya-image.yml`; the three
-  `deploy/llama-swap.config.yaml` lanes and the README pins move to `1.2.1-rocm-gfx1100` in the same change.
-  Image build, digest, and verification record follow once CI pushes the image.
+- **Image**: CI run `47611424219` / job `145961749970` (success) pushed
+  `ghcr.io/hurui200320/llm-ops-maya:1.2.1-rocm-gfx1100`, digest
+  `sha256:a7049445d79b95a0cffa4f596dd08aa0403c7f8b05c2ecf98fb2b9a79ffa5c57` (30,528,231,091 B; 1.2.0:
+  30,227,025,491 B). In-image checks on the pulled digest: `tools/stamps.py verify` OK for
+  `maya,maya-ds4,maya-qwen4moe` + vision (src `90ac04b1759e4b7b`, vision `1f31b0a767f78b92`), the `.venv` imports
+  OK, `maya-qwen4moe --version` prints the attribution notice.
+- **Verification (2026-12-06, production lanes through llama-swap, all on 1.2.1)**: all 3 lanes passed the 7/7
+  functional gates (6/6 `gate.py`-family + the 4K picture gate; GLM plain **and** through the `:ablation` alias):
+  4K `prompt_tokens` 10,579 on GLM plain and through the alias (no downscale) and 1,146 on both DS lanes - all
+  identical to the 1.2.0 records. Cold starts 26.9 / 47.2 / 26.9 s (DS / GLM / abiray; 1.2.0: 24.3 / 51.2 / 27.1).
+  Live configs match the repo copies exactly on all three lanes (no entrypoint diff lines). Reserves read honest:
+  DS `vram-late` 416/416 (main; the abiray lane 416/384), GLM 224/224 beside 1200/650 (free-with-loaded 1436 MiB);
+  the GLM engine log shows zero `glm stall:` lines, int8 latent cache, `rl2b4` take-two kernels on both cards.
+  Slots kept across the bump (ABI 0.1.27 and the packs unchanged): the main DS lane 9 conversations / 2.36 GB (the
+  earlier 1.2.0 sessions) and restored the 4K gate's 1,145-token conversation in 0.0 s (1 new token to read), the
+  abiray lane 1 / 0.01 GB (its 4K conversation restored in 0.0 s), GLM 1 / 0.24 GB (its 10,578-token conversation
+  from disk in 0.1 s).
+- **Answer identity**: DS probe md5 `a68ac5c2bd8e79637e5f9f4d6abab917` - the canonical `a68ac5c2...` hash of the
+  1.1.64-1.2.0 rounds; GLM `9eec69b560915a75683f4dec57416e92` - the canonical `9eec69b5...` hash. No version
+  effect.
+- **No speed ladder this round** (owner decision): the GLM/DS binaries are built from byte-identical sources, so
+  the 1.2.0 one-shot ladder stands as the baseline (DS version-to-version parity within the bands; the 1.1.74 ->
+  1.1.84 DS prefill regression carries over - the [notes/TODO.md](TODO.md) bisect/report item is unchanged).
+- **Deployment**: the three `deploy/llama-swap.config.yaml` lanes point at `1.2.1-rocm-gfx1100` (commit `bf9e3d2`);
+  llama-swap's config watcher picked it up after the runner's `git pull`, the lanes ran the gates above, and they
+  are left unloaded (lazy start on demand). Gate logs: `/mnt/unenc-xfs/maya/tune/gate121/`.
