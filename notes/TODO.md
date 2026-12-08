@@ -24,6 +24,10 @@
 + Bench GLM with ablation alias? Also remove the derisked lane bench result
   + speed, tool call, reasoning, coding
 + Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache f16, 512K context with vision and MTP
+  + Maya 1.2.6+ clears the old blockers except KV: multi-GPU layer split (#1595), GPU pictures (#1586), an
+    updated Q8_0 MTP drafter (`--mtp`, window 4) and native GSQ-RCO quants (IQ2_S/Q2_K_XL/IQ3_XXS/IQ3_S with
+    the peasantsmith Q8_0 ngram table via `--ple`). The GPU 8-bit-KV default stays disqualifying
+    (notes/qwen4/35B-A3B.md 20261207): the lane must pin f16 KV or verify parity first.
   + Also try https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF IQ3S with llamacpp? F16 ngram, f16 (default) kv cache with 512k context with vision and MTP, can overflow to RAM? Need test.
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
   + Drop strata if it need to repack the GGUFs (like Qwen4 35B A3B)

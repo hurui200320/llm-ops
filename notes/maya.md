@@ -971,3 +971,45 @@ placement, `--drafting auto` measured on the server's first requests), the new I
 - **Deployment**: the three `deploy/llama-swap.config.yaml` lanes point at `1.2.1-rocm-gfx1100` (commit `bf9e3d2`);
   llama-swap's config watcher picked it up after the runner's `git pull`, the lanes ran the gates above, and they
   are left unloaded (lazy start on demand). Gate logs: `/mnt/unenc-xfs/maya/tune/gate121/`.
+
+# 20261208 Maya 1.2.7 upgrade: qwen4moe work in v1.2.2-v1.2.6 plus a Windows hotfix; GLM sources byte-identical, DS off-path only
+
+Upgrading the pin to `v1.2.7` (commit `b416f306a0f9167db85a8420e43949cfa6317080`, 101 commits over `v1.2.1`;
+releases v1.2.2-v1.2.5, v1.2.6 and v1.2.7). The range is almost entirely `maya-qwen4moe` (Qwen4-35B-A3B) work:
+fast exact prompt/decode kernels on NVIDIA (`sm_70`/`sm_80+`, capability-selected per #1567), AMD HIP and Intel
+Arc SYCL; multi-GPU layer split with pipelined prompts (#1595); an updated Q8_0 MTP drafter loaded via `--mtp`
+(window 4, migrated into existing installs); four ISTA-DASLab GSQ-RCO quants with the Q8_0 n-gram table; GPU
+picture input (#1586); faster local CUDA builds (#1597). v1.2.7 itself is a Windows+NVIDIA qwen4moe compile
+fix - upstream: "Linux, AMD Radeon and Intel Arc builds of v1.2.6 are not affected, and nothing else changes
+for them in this release."
+
+- **GLM engine byte-identical**: `src/maya*` has no diff in the whole range - the GLM binary compiles from the
+  same sources as 1.2.1, the 1.2.0 one-shot ladder stands as the lane baseline.
+- **DS engine changed off the serving path** (`src/ds4/ds4_model.cu` only): the `prof_mark` lock restructure
+  (runs only under `DS4_PROF`, which now prints its measured 21-24 % tg tax at startup), a new opt-in
+  `MAYA_DS4_BAR1_GB` (BAR1 size by hand; unset keeps the sysfs detection this lane relies on), an enriched
+  `DS4_AR_P2P_LOG` line, and expert-load failures that name the failing step. No hot-path code; the DS binary
+  is nevertheless a new build, so the answer-identity probe below is the assurance.
+- **Integration points verified unchanged before the bump** (v1.2.1..v1.2.7 diff): `setup.py` (llama.cpp pin
+  `3cf03257...` and `PY_PACKAGES` - the workflow gate passes as-is), `tools/stamps.py` (our fork stays
+  compatible), `tools/iq_pack.py` and `tools/ds4/` (no pack repack), `tools/vision/` (the tower build is
+  unchanged), `tools/hip/` gfx1100 tables (hipBLASLt `100202` pin stays), the upstream `entrypoint.sh`,
+  `serve/glm5_chat_template.jinja`, and CMakeLists (session ABI `project(maya VERSION 0.1.27)` - the slots
+  survive). No config-schema migrations for maya/maya-ds4: the three repo lane configs load as-is.
+- **Inert server/installer changes for these lanes**: `serve/server.py` reports SIGSEGV/access-violation exits
+  as crashes instead of a lack of RAM (#1533) and starts the vision encoder on the CPU (with CUDA hidden) only
+  where the config's vision `gpu` is falsy - the GLM config pins `"gpu": true`, so it keeps the `--gpu` path;
+  the multi-GPU ordinal remap and the MTP-drafter migration in `maya.py` are qwen4moe-family-scoped; the quant
+  picker gains the GSQ-RCO ids.
+- **No lossy optimization in the range for `maya`/`maya-ds4`**: no new quantization or cache-format defaults on
+  these engines. The qwen4moe fast kernels are exact (upstream verifies greedy token IDs, `tests/qwen4moe/`
+  parity suites) and no lane uses that engine yet; the standing Qwen4 future-lane gates (the GPU 8-bit-KV
+  default - `notes/qwen4/35B-A3B.md` 20261207 measured it lossy - and the `MAYA_Q4_*` knobs) are unchanged, now
+  also covering the GSQ-RCO quants and the updated MTP drafter (notes/TODO.md).
+- **No speed ladder this round** (owner decision): GLM sources are byte-identical and the DS changes are
+  off-path, so the ladders stand; the 1.1.74 -> 1.1.84 DS prefill regression carries over unchanged (no #1252
+  follow-up in the range).
+- **Image**: pending the `maya-image` workflow run for `MAYA_REF v1.2.7` - digest and size to be recorded here.
+- **Verification**: pending the image build and lane restarts - the 7/7 functional gates (GLM plain and through
+  the `:ablation` alias), picture token counts (GLM 10,579 / DS 1,146), cold starts, config-diff lines,
+  reserves, slots and the answer-identity probes (DS `a68ac5c2...`, GLM `9eec69b5...`) to be recorded here.
