@@ -275,28 +275,30 @@ the same need with off = 100% vanilla. Record: [notes/glm/5.3-flash.md](../../no
 Kept slots: the session identity carries the session ABI (`engine=0.1.27`) and the pack files' sizes (GLM:
 `index.txt`, `dense.bin`, `native_experts.txt`; DS: `ds4.txt`/`engram.bin`/`tensors.txt` + the shard sizes), so an
 engine bump alone keeps the conversations but a pack rebuild clears them. Slots also expire after 7 days unused
-(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. The 1.2.1 bump
-(ABI and packs unchanged) kept the main DS lane 9 conversations / 2.36 GB (the 4K gate's 1,145-token conversation
-restored in 0.0 s, 1 new token to read), the abiray lane 1 / 0.01 GB and GLM 1 / 0.24 GB (its 10,578-token
-conversation restored from disk in 0.1 s). Bump records: [notes/maya.md](../../notes/maya.md) 20261107-20261206.
+(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. The 1.2.7 bump
+(ABI and packs unchanged) restored the main DS lane's 9 conversations / 2.36 GB at start (18 / 2.3 GB after the
+gates), the abiray lane's 2 / 12 MB and GLM's 1 / 0.24 GB (2 / 227 MB after). Bump records:
+[notes/maya.md](../../notes/maya.md) 20261107-20261208.
 
-Measured on the deployed config (2026-12-06, Maya 1.2.1): the 1.2.1 bump (a Qwen4-engine-only release; the GLM and
-DS engine sources are unchanged from 1.2.0) was verified with the 7/7 functional gates on all three maya lanes plus
-the `:ablation` alias on the GLM lane (6/6 + 4K plain and through the alias; chat, tool call,
-`reasoning_effort: none`, primes, fenced code, 420x420 and 3840x2160 pictures): 4K `prompt_tokens` 10,579 on the
-GLM lane plain and through the alias (the 137x77 grid, no downscale) and 1,146 on both DS lanes (the canonical
-count for the deterministic gate image). Cold starts 26.9 / 47.2 / 26.9 s (DS / GLM / abiray; 1.2.0: 24.3 / 51.2 /
-27.1). Live configs match the repo copies exactly on all three lanes. Slots kept across the bump (see above).
-Reserves read honest: DS `vram-late` 416/416 (main; the abiray lane 416/384), GLM 224/224 beside 1200/650
-(free-with-loaded 1436 MiB); the GLM engine log shows zero `glm stall:` lines, int8 KV and the `rl2b4` take-two
-kernels on both cards. Vision budgets unchanged (1140 DS, 12288 + the 4711 MiB footprint GLM). Answer identity: DS
-byte-identical to the canonical `a68ac5c2...` hash, GLM to `9eec69b5...` (`MAYA_GLM_SAME_ANSWERS` on). No speed
-ladder this round (owner decision): the GLM/DS binaries are built from byte-identical sources, so the 1.2.0
-one-shot ladder stands as the lane baseline (DS version-to-version parity within the bands; the 1.1.84 DS prefill
-regression carries over - tracked in [notes/TODO.md](../../notes/TODO.md)). The release itself is the
-maya-qwen4moe engine (Qwen4-35B-A3B speed on NVIDIA/AMD/CPU, Intel Arc preview, #1559 tier fallback) - no lane
-uses it yet; the future-lane gates (the GPU 8-bit-KV default, the new `MAYA_Q4_GPU_*` fast kernels under the
-same-bits rule) stay in [notes/TODO.md](../../notes/TODO.md). Earlier bump records (1.1.53-1.2.0):
+Measured on the deployed config (2026-12-08, Maya 1.2.7): the 1.2.7 bump (the qwen4moe work of v1.2.2-v1.2.6 plus
+a Windows build hotfix; the GLM engine and the vision encoder are byte-identical binaries to 1.2.1, the DS changes
+are off-path) was verified with the 7/7 functional gates on all three maya lanes plus the `:ablation` alias on the
+GLM lane (6/6 + 4K plain and through the alias; chat, tool call, `reasoning_effort: none`, primes, fenced code,
+420x420 and 3840x2160 pictures): 4K `prompt_tokens` 10,579 on the GLM lane plain and through the alias (the 137x77
+grid, no downscale) and 1,146 on both DS lanes (the canonical count for the deterministic gate image). Cold starts
+39.9 / 31.1 / 25.1 s (DS / GLM / abiray). Live configs match the repo copies exactly on all three lanes. Slots
+kept across the bump (see above). Reserves read honest: DS `vram-late` 64/64 (main; the abiray lane 32/64), GLM
+224/192 beside 1200/650; the GLM engine log shows zero `glm stall:` lines, int8 KV and the `rl2b4` take-two
+kernels on both cards. Vision budgets unchanged (1140 DS, 12288 + the 4711 MiB footprint GLM). Answer identity:
+the canonical DS `a68ac5c2...` and GLM `9eec69b5...` hashes reproduce, but the thinking-on probe varies run to run
+on both 1.2.1 and 1.2.7 (the pre-existing multi-tier decode; the canonical hash is modal, not guaranteed) - with
+`reasoning_effort: none` the decode is deterministic and byte-identical across the bump (DS `2665db3a...`). No
+speed ladder this round (owner decision): the GLM binary is byte-identical and the DS changes are off-path, so the
+1.2.0 one-shot ladder stands as the lane baseline (DS version-to-version parity within the bands; the 1.1.84 DS
+prefill regression carries over - tracked in [notes/TODO.md](../../notes/TODO.md)). The release itself is the
+maya-qwen4moe engine (multi-GPU layer split, updated Q8_0 MTP drafter, GSQ-RCO quants, GPU pictures) - no lane
+uses it yet; the future-lane gates (the GPU 8-bit-KV default, the `MAYA_Q4_*` knobs under the same-bits rule) stay
+in [notes/TODO.md](../../notes/TODO.md). Earlier bump records (1.1.53-1.2.1):
 [notes/maya.md](../../notes/maya.md) 20261104-20261206.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on

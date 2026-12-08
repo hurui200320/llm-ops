@@ -983,8 +983,10 @@ picture input (#1586); faster local CUDA builds (#1597). v1.2.7 itself is a Wind
 fix - upstream: "Linux, AMD Radeon and Intel Arc builds of v1.2.6 are not affected, and nothing else changes
 for them in this release."
 
-- **GLM engine byte-identical**: `src/maya*` has no diff in the whole range - the GLM binary compiles from the
-  same sources as 1.2.1, the 1.2.0 one-shot ladder stands as the lane baseline.
+- **GLM engine byte-identical**: no GLM source file changed in the whole range (`src/core/`, `include/maya/` and
+  `src/kernels/` have no diff; the only engine source change is `src/ds4/ds4_model.cu`), and the built `maya`
+  binary is byte-identical to the 1.2.1 image (`00179b91...`; the vision encoder too, `74f1d30d...`), so the
+  1.2.0 one-shot ladder stands as the lane baseline.
 - **DS engine changed off the serving path** (`src/ds4/ds4_model.cu` only): the `prof_mark` lock restructure
   (runs only under `DS4_PROF`, which now prints its measured 21-24 % tg tax at startup), a new opt-in
   `MAYA_DS4_BAR1_GB` (BAR1 size by hand; unset keeps the sysfs detection this lane relies on), an enriched
@@ -1009,7 +1011,34 @@ for them in this release."
 - **No speed ladder this round** (owner decision): GLM sources are byte-identical and the DS changes are
   off-path, so the ladders stand; the 1.1.74 -> 1.1.84 DS prefill regression carries over unchanged (no #1252
   follow-up in the range).
-- **Image**: pending the `maya-image` workflow run for `MAYA_REF v1.2.7` - digest and size to be recorded here.
-- **Verification**: pending the image build and lane restarts - the 7/7 functional gates (GLM plain and through
-  the `:ablation` alias), picture token counts (GLM 10,579 / DS 1,146), cold starts, config-diff lines,
-  reserves, slots and the answer-identity probes (DS `a68ac5c2...`, GLM `9eec69b5...`) to be recorded here.
+- **Image**: CI run `47995342509` / job `147274586194` (success; the first dispatch wedged GitHub's log stream at
+  a fixed byte boundary ~9 min in while the build kept running - cancelled at 84 min, the rerun built in 84.9 min,
+  build step 07:03:31-08:28:23Z) pushed `ghcr.io/hurui200320/llm-ops-maya:1.2.7-rocm-gfx1100`, digest
+  `sha256:da8c19e6933ccc92274dfde822cd4eb6fc40b6a4f8e8615155e0bbca8d86c024` (30,600,165,072 B; 1.2.1:
+  30,528,231,091 B). The CI smoke tests passed (stamps verify, engines' `--help`/`--version`, `ldd`,
+  `maya.py --help`); in the pulled image the GLM engine and the vision encoder are **byte-identical** to the 1.2.1
+  image (`maya 00179b91...`, `maya-vision 74f1d30d...`), and `maya-ds4` reports build `b416f306...` (the DS
+  binary carries only the off-path changes).
+- **Verification (2026-12-08, production lanes through llama-swap, all on 1.2.7)**: all 3 lanes passed the 7/7
+  functional gates (6/6 `gate.py`-family + the 4K picture gate; GLM plain **and** through the `:ablation` alias):
+  4K `prompt_tokens` 10,579 on GLM plain and through the alias (no downscale) and 1,146 on both DS lanes. Cold
+  starts 39.9 / 31.1 / 25.1 s (DS / GLM / abiray; 1.2.1: 26.9 / 47.2 / 26.9). Live configs match the repo copies
+  exactly on all three lanes (no entrypoint diff lines). Reserves read honest: the DS lane wrote `vram-late` 64/64
+  this round (the start kept the previous 288 MiB beside the 1664 reserve; 2410 + 2081 experts in VRAM), abiray
+  32/64 (its start warned ~1,400 MiB free at load, short of the 1664 reserve - the documented next-start path),
+  GLM 224/192 beside 1200/650; the GLM engine log shows zero `glm stall:` lines, int8 latent cache (544 B a
+  position and layer) and the `rl2b4` take-two kernels. Slots kept across the bump (ABI 0.1.27 and the packs
+  unchanged): the main DS lane restored 9 conversations / 2.36 GB at start (18 / 2.3 GB after the gates), the
+  abiray lane 2 / 12 MB and GLM 1 / 0.24 GB (2 / 227 MB after).
+- **Answer identity: the canonical hashes hold as the modal answer, with a caveat found this round.** The DS probe
+  `a68ac5c2...` and GLM `9eec69b5...` still reproduce, but identical thinking-on requests vary run to run in
+  **both** versions: a same-hour 1.2.1 control (old image, same lane tree) produced the canonical DS hash 4/6 and
+  the variants `50e9af4a...` and `82b75266...`; 1.2.7 reproduced the canonical 1/6 in one six-run set, and a
+  natural end of thinking (4,096-token cap) also varies (reasoning 2,667 vs 2,347 chars). The engine's sampling
+  key is greedy (`temperature=0`), and with `reasoning_effort: "none"` the decode is deterministic and
+  **byte-identical between 1.2.1 and 1.2.7** (DS `2665db3a...`, 3/3 each) - so the engines' math parity holds and
+  the variation is the pre-existing multi-tier decode, not a 1.2.7 effect. The identity probe should run
+  thinking-off (or report a modal hash over reps) from now on; tracked in [notes/TODO.md](TODO.md).
+- **Deployment**: the three `deploy/llama-swap.config.yaml` lanes point at `1.2.7-rocm-gfx1100` (commit
+  `4676ea3`); llama-swap's config watcher picked it up after the runner's `git pull`, the lanes ran the gates
+  above, and they are left unloaded (lazy start on demand). Gate logs: `/mnt/unenc-xfs/maya/tune/gate127/`.
