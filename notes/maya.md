@@ -1042,3 +1042,92 @@ for them in this release."
 - **Deployment**: the three `deploy/llama-swap.config.yaml` lanes point at `1.2.7-rocm-gfx1100` (commit
   `4676ea3`); llama-swap's config watcher picked it up after the runner's `git pull`, the lanes ran the gates
   above, and they are left unloaded (lazy start on demand). Gate logs: `/mnt/unenc-xfs/maya/tune/gate127/`.
+
+# 20261211 Maya 1.2.11 upgrade: qwen4moe FITQ-4.0bpw release wave; GLM cooperative-launch freeze fix, DS fixes off-path, both engines' answers unchanged
+
+Upgrading the pin to `v1.2.11` (commit `fd5ebf62706ec736ab630bd05d00f1c1fac185e4`, four releases over `v1.2.7`:
+v1.2.8, v1.2.9, v1.2.10 and v1.2.11; 242 files, +76,999/-4,218). The range is dominated by `maya-qwen4moe`:
+FITQ 4.0bpw as the recommended Qwen4 quant (one `model.fitq` file with the built-in MTP block and a 10.6 GB
+4-bit n-gram table; NVIDIA sm_61-sm_120, AMD HIP on RDNA 3/3.5 and gfx1151, Intel SYCL, x86 AVX2/AVX-512), the
+most-used experts placed in VRAM with live swapping, `MAYA_Q4_GPU_SCALE=auto` above 80 CUs, HIP graphs on by
+default on RDNA 3, the WSL2 unpinned tier, Pascal/V100 paths, and 24 community PRs (release notes: v1.2.8-v1.2.10).
+v1.2.9 is the Intel Arc install + CUDA 12.0 build hotfix; v1.2.11 is the setup/UI hotfix that flips `FITQ_LIVE`
+so FITQ-4.0bpw lists first (no engine change over v1.2.10).
+
+- **GLM engine changed this round** (the first since 1.2.1): #1545, the multi-GPU grid-barrier decode-freeze fix
+  (issues #1447/#1448): the hc2/hc3 kernels now launch cooperatively (`cudaLaunchCooperativeKernel` ->
+  `hipLaunchCooperativeKernel`), so the grid-wide spin barrier can only run on a fully coresident grid; a
+  refused launch falls back to the barrier-free `hc_kernel` with a one-time `glm hc: ... refused` stderr line,
+  and the launch is skipped during HIP stream capture. The barrier counter now wraps modulo `gridDim.x` instead
+  of one block resetting it, and the hc mode/cap probes are per device (one global probe before - the same mode
+  on this identical pair, so no placement change here). Also #1530 and internal C++17 fixes
+  (`glmfast::popcount32` replaces `std::popcount` in the .cu units, a lambda-capture fix in `glm_prefill.cu`).
+  The built `maya` differs from 1.2.7 (`225042d4...` vs `00179b91...`).
+- **DS engine changed off the serving path**: `ds4_model.cu` (+219; `--mmap-experts auto` partial RAM copy
+  #1649/#1075, #1400 Linux ROCm pinned-buffer vision staging, #1580 shrink/residency fixes), `ds4_kernels.cu`
+  (+120; `DS4_AR_F16=0` now reaches the prompt chunk's all-reduce - e88d7634, `DS4_AR_ZC_BLOCKS` grid cap, #1417
+  idle-spin clock every 256 spins), `ds4_main.cpp` (+101; `MAYA_DS4_READ_SLOTS` burst reads, `--ppl` no longer
+  poisons `lane-times.txt` #1561, `DS4_TRUNK_HOST_TIMING`, `DS4_SAMPLER_FRESH`), `ds4_iq_cpu.cpp` (IQ1_S AVX2
+  rows #1642 - this lane runs IQ2_XXS), `ds4_vision.cu` (#1560 F32/split-MLP mmproj - this lane's mmproj is
+  F16), plus `ds4_gguf*`, `ds4_store.hpp`, `ds4_pool/os/prompt_mem.hpp`. No default changed on this lane's
+  path; every new knob is opt-in (the lane's 13 env knobs are untouched in the source diff). The built
+  `maya-ds4` differs (`0d75b0b7...` vs `099017d5...`).
+- **Vision encoder byte-identical** (`74f1d30d...` in both images) - the picture path's binary did not change;
+  the DS 4K budget (1140) and the GLM 4711 MiB footprint pin keep working (the `vision-memory.json` cache key
+  format is unchanged in v1.2.11's `serve/server.py`).
+- **Integration points verified unchanged before the bump** (v1.2.7..v1.2.11 diff): `setup.py` (llama.cpp pin
+  `3cf03257...` unchanged - the workflow gate passes as-is; `PY_PACKAGES` unchanged; the only setup.py change is
+  the broader AMD GPU detection), `tools/hip/` (all five gfx1100 tables, including the lane's 100202/100401/100500
+  references, no diff), `tools/vision/` and `tools/ds4/` (no diff - the tower and pack builds are unchanged),
+  `tools/stamps.py` (our fork stays compatible; the `MAYA-BUILD.json` reuse check is untouched),
+  `serve/glm5_chat_template.jinja` and `chat_template_path()` (the GLM lane's template mount still applies), the
+  config schema (no migrations; the three repo configs load as-is) and the session ABI (`project(maya VERSION
+  0.1.27)`, packs unchanged - slots survive). The installer's ~470-line `maya.py` diff is setup-side only (FITQ
+  recommendation, Hy4 Q3_K MTP default #1295, Intel ocloc, MSVC cache); `check_hip_pc` and the stamp/reuse logic
+  are untouched. The server's changes (idle_unload resilience #1529, the `_engine_start` lock around
+  context-change restarts, bad-rid refusals, the Qwen4 context slider) are not on these lanes' path.
+- **No lossy optimization in the range for `maya`/`maya-ds4`**: no new quantization or cache-format default on
+  either engine. The qwen4moe wave adds enabled-by-default paths for that engine only (wide-quant MoE decode
+  `MAYA_Q4_GPU_MOE_WIDE=1`, `MAYA_Q4_GPU_SCALE=auto`, hot-expert swapping, HIP graphs on RDNA 3, FITQ
+  IMMA/DENSE8 INT8 paths) - no lane uses that engine, and upstream claims bit-identical greedy answers
+  (`--repeatable` in every state); the standing Qwen4 future-lane gates (the GPU 8-bit-KV default is still
+  disqualifying) stay in [notes/TODO.md](TODO.md). Owner decision 20261211: the new qwen4moe defaults are not
+  added as gates until a Qwen4 lane is planned.
+- **Image**: CI run `48739138716` / job `149826771412` (success; build step 07:53:54-09:20:09Z, job
+  07:46:45-09:21:36Z) pushed `ghcr.io/hurui200320/llm-ops-maya:1.2.11-rocm-gfx1100`, digest
+  `sha256:396101134e8a28993b06a378552a00dfe0edb970ca4336d9a4de47c3064dcb8e` (30,713,770,565 B; 1.2.7:
+  30,600,165,072 B; base `rocm/dev-ubuntu-24.04@sha256:3db551c4...`). The CI smoke tests passed (stamps verify,
+  engines' `--help`/`--version`, `ldd`, `maya.py --help`); in the pulled image `maya-ds4` reports
+  `1.2.11 (build fd5ebf62...)` and `maya-qwen4moe` differs from 1.2.7 (`25698224...` vs `6f8d47fc...`).
+- **Verification (2026-12-11, production lanes through llama-swap, all on 1.2.11)**: all 3 lanes passed the
+  7/7 functional gates (6/6 `gate.py`-family + the 4K picture gate; GLM plain **and** through the `:ablation`
+  alias): 4K `prompt_tokens` 10,579 on GLM plain and through the alias (no downscale) and 1,146 on both DS
+  lanes. Cold starts 36.8 / 41.8 / 26.2 s (DS / GLM / abiray; 1.2.7: 39.9 / 31.1 / 25.1). Live configs match
+  the repo copies exactly on all three lanes (no entrypoint diff lines). Reserves read honest: the DS lane read
+  1,630/1,626 MiB free with everything loaded beside its 1664 MiB reserve, warning 1,400/1,394 MiB short at the
+  pool placement and keeping 288 MiB beside it for the next start (`vram-late` 384/416); the abiray lane
+  1,636/1,624 at start, warning 1,406/1,392 (`vram-late` 384/416); the GLM lane 1,426/838 MiB free (the
+  1200/650 reserves, 224/192 kept beside; `vram-late` 224/224). The GLM engine log shows **zero `glm stall:`
+  lines and no `glm hc: ... refused` line** (the cooperative launch succeeded on this identical pair), int8
+  latent cache (544 B a position and layer, 1.71 GB pinned a card), 16K chunks with the prestage 160 ring
+  (borrow 4751/5365 MB a card) and the `rl2b4`/`h64lvc` take-two kernels. Slots kept across the bump (ABI
+  0.1.27, packs unchanged): the main DS lane restored 10 conversations / 2.37 GB at start, the abiray lane
+  1 / 0.01 GB and GLM 1 / 0.24 GB.
+- **Answer identity: canonical on all probes.** The DS thinking-on probe is `a68ac5c2...` (the canonical hash)
+  and the GLM probe `9eec69b5...` (canonical); with `reasoning_effort: none` the DS probe reproduces
+  `2665db3a...` byte-identically (production lane and tune tree), and the GLM thinking-off probe is
+  `552faef4...` (first recorded; the probe shape follows the 20261208 TODO note).
+- **One-shot 512k ladder, one rep a level, tune trees (`glm1211_point.sh` / `ab1211_point.sh`,
+  `run_longctx --ctx 524288 --in-pcts 40,85 --out-pct 1 --reps 1`, `cache_n 0`)**: GLM pp 943.10 / 926.10 t/s,
+  tg 16.60 / 16.20 t/s at 40/85 % (acceptance 0.763 / 0.733; 1.2.0 r1: 964.4 / 979.0 pp, 16.7 / 17.5 tg). The
+  runner was busy with dev containers and unit tests (CPU contention: MemAvailable 7,189-8,487 MiB during the GLM
+  rep against the production baseline's 12.8-13.1 GiB), and the owner judged the drop attributable to that load;
+  no re-run. DS pp 1,282.90 / 1,143.80 t/s, tg 25.70 / 27.00 t/s (1.2.0 r1: 1,259.3 / 1,143.8, 26.1 / 26.1) -
+  the 85 % prefill sits exactly at the 1.2.0 level, so the 1.1.84 regression carries over unchanged and no new
+  one was introduced; tg at the high end of its band. GLM resources: min free VRAM 281/406 MiB, MemAvailable
+  7,189-8,487 MiB, swap free 68,022-69,138 MiB; DS: min free 683/427 MiB beside the reserves, MemAvailable
+  10,812-12,002 MiB, swap free 50,574-68,129 MiB (the 85 % rep drew swap under the host load).
+- **Deployment**: the three `deploy/llama-swap.config.yaml` lanes point at `1.2.11-rocm-gfx1100` (commit
+  `c87865d`); llama-swap's config watcher picked it up after the runner's `git pull`, the lanes ran the gates
+  above, and they are left unloaded (lazy start on demand). Gate logs: `/mnt/unenc-xfs/maya/tune/gate1211/`;
+  ladder logs and CSVs: `/mnt/unenc-xfs/maya/tune/b1211/results/`.
