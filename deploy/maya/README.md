@@ -275,35 +275,37 @@ the same need with off = 100% vanilla. Record: [notes/glm/5.3-flash.md](../../no
 Kept slots: the session identity carries the session ABI (`engine=0.1.27`) and the pack files' sizes (GLM:
 `index.txt`, `dense.bin`, `native_experts.txt`; DS: `ds4.txt`/`engram.bin`/`tensors.txt` + the shard sizes), so an
 engine bump alone keeps the conversations but a pack rebuild clears them. Slots also expire after 7 days unused
-(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. The 1.2.11 bump
+(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. The 1.2.12 bump
 (ABI and packs unchanged) restored the main DS lane's 10 conversations / 2.37 GB at start, the abiray lane's
-1 / 0.01 GB and GLM's 1 / 0.24 GB. Bump records: [notes/maya.md](../../notes/maya.md) 20261107-20261211.
+1 / 0.01 GB and GLM's 1 / 0.24 GB. Bump records: [notes/maya.md](../../notes/maya.md) 20261107-20261212.
 
-Measured on the deployed config (2026-12-11, Maya 1.2.11): the 1.2.11 bump (the qwen4moe FITQ-4.0bpw release
-wave of v1.2.8-v1.2.10 plus the v1.2.9/v1.2.11 hotfixes; the GLM engine gains the cooperative-launch freeze fix
-#1545 and C++17 build fixes, the DS changes are off the serving path, the vision encoder is byte-identical to
-1.2.7) was verified with the 7/7 functional gates on all three maya lanes plus the `:ablation` alias on the GLM
-lane (6/6 + 4K plain and through the alias; chat, tool call, `reasoning_effort: none`, primes, fenced code,
-420x420 and 3840x2160 pictures): 4K `prompt_tokens` 10,579 on the GLM lane plain and through the alias (the 137x77
-grid, no downscale) and 1,146 on both DS lanes (the canonical count for the deterministic gate image). Cold starts
-36.8 / 41.8 / 26.2 s (DS / GLM / abiray). Live configs match the repo copies exactly on all three lanes. Slots
-kept across the bump (see above). Reserves read honest: DS `vram-late` 384/416 on both lanes (1,630/1,626 and
-1,636/1,624 MiB free with everything loaded beside the 1664 reserve, the starts keeping 288 MiB beside it - the
-#1026 next-start path), GLM 1,426/838 MiB free beside 1200/650 (224/192 kept beside it; `vram-late` 224/224); the
-GLM engine log shows zero `glm stall:` lines and no `glm hc: ... refused` line (the cooperative launch succeeded
-on this identical pair), int8 KV and the `rl2b4`/`h64lvc` take-two kernels on both cards. Vision budgets
-unchanged (1140 DS, 12288 + the 4711 MiB footprint GLM; the encoder binary is byte-identical). Answer identity:
-the canonical DS `a68ac5c2...` and GLM `9eec69b5...` hashes reproduce; with `reasoning_effort: none` the DS
-`2665db3a...` hash is byte-identical across the bump, and the GLM thinking-off probe is `552faef4...` (first
-recorded). One-shot 512k ladder (tune trees, one rep a level, `cache_n` 0): GLM pp 943.10 / 926.10 t/s, tg 16.60 /
-16.20 t/s at 40/85 % (1.2.0: 964.4 / 979.0, 16.7 / 17.5; the runner was busy with dev containers and unit tests,
-and the owner judged the drop attributable to that CPU load) and DS pp 1,282.90 / 1,143.80 t/s, tg 25.70 / 27.00
-t/s (1.2.0: 1,259.3 / 1,143.8, 26.1 / 26.1) - the 85 % prefill sits exactly at the 1.2.0 level, so the 1.1.84 DS
-prefill regression carries over unchanged (tracked in [notes/TODO.md](../../notes/TODO.md)). The release wave is
-the maya-qwen4moe engine (FITQ 4.0bpw, hot experts in VRAM, GPU scaling, HIP graphs on RDNA 3) - no lane uses it
-yet; the future-lane gates (the GPU 8-bit-KV default, the `MAYA_Q4_*` knobs under the same-bits rule) stay in
-[notes/TODO.md](../../notes/TODO.md). Earlier bump records (1.1.53-1.2.7):
-[notes/maya.md](../../notes/maya.md) 20261104-20261208.
+Measured on the deployed config (2026-12-12, Maya 1.2.12): the 1.2.12 bump (117 commits; the ik2 AMD splits and
+Volta GLM work are off this path - the GLM engine's changes are Volta-gated and the HIP build links the v100 stub,
+and `tp_on()` is false on a layer split, so GLM measures at parity; the DS serving-path changes are the default
+two-phase CPU-lane flow #1505/#1506, the bit-exact AVX-512 VNNI/VBMI CPU rows #1558 on the prompt-expert path (this
+lane computes ~71 % of prompt experts on the CPU lane) and the bit-for-bit indexer-chain launch fusion; the vision
+encoder is unchanged) was verified with the 7/7 functional gates on all three maya lanes plus the `:ablation` alias
+on the GLM lane (6/6 + 4K plain and through the alias; chat, tool call, `reasoning_effort: none`, primes, fenced
+code, 420x420 and 3840x2160 pictures): 4K `prompt_tokens` 10,579 on the GLM lane plain and through the alias and
+1,146 on both DS lanes. Cold starts 52.8 / 49.3 / 28.0 s (DS / GLM / abiray; the first loads of the freshly pulled
+image). Live configs match the repo copies exactly (no `differs from the repo copy` line on any lane). Slots kept
+across the bump (see above). Reserves read honest: DS `vram-late` 416/416 (vanilla) and 384/416 (abiray), GLM
+224/224 with 1,434/870 MiB free with everything loaded beside the 1200/650 reserves; zero `glm stall:` lines and no
+`glm hc: ... refused` line, int8 KV and the `rl2b4`/`h64lvc` take-two kernels on both cards. Vision budgets
+unchanged (1140 DS, 12288 + the 4711 MiB footprint GLM). Answer identity: the canonical DS `a68ac5c2...` (the modal
+hash; thinking-on varies run-to-run, notes/maya.md 20261208) and GLM `9eec69b5...` hashes reproduce, and with
+`reasoning_effort: none` the DS `2665db3a...` hash is byte-identical across the bump. The default CPU flow was
+checked against the old schedule with `DS4_CPU_FLOW_CHECK=1`: 0 of 43,776 calls differed. 512k ladder (tune trees,
+`cache_n` 0, DS two reps a level): DS pp 1,298.30 / 1,182.90 t/s, tg 25.90 / 26.35 t/s at 40/85 % (1.2.11: 1,282.9 /
+1,143.8, 25.7 / 27.0) - the 85 % prefill recovers +3.4 % of the 1.1.84 regression (1,182.9 vs the 1,260.0 point
+before it; tracked in [notes/TODO.md](../../notes/TODO.md)) and tg stays inside the +-3 % spread - and GLM pp 968.50
+/ 952.20 t/s, tg 18.60 / 16.20 t/s (accept 0.79 / 0.74; parity with 1.2.0's 964.4 / 979.0 and 16.7 / 17.5, above
+the load-hit 1.2.11 run). The new opt-in DS knobs were screened at 52k and none was adopted:
+`MAYA_DS4_HIP_PEER_AR_DECODE` and `DS4_READAHEAD_PICKED` measured within noise, `MAYA_DS4_LANE_WAVE`'s 52k tg
+signal did not survive the full ladder (pp -0.9/-1.5 %, tg +1.2/+2.8 %), and the rest are off-path or change
+routing (`MAYA_DS4_ATTN_OL` is single-GPU-gated; `DS4_ROUTE_PRIOR` and the `MAYA_DS4_DISK_SKIP_*` family are not
+bit-exact); all stay off. Earlier bump records (1.1.53-1.2.11):
+[notes/maya.md](../../notes/maya.md) 20261104-20261211.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
 every rep, acceptance 0.760 / 0.788; auto split [0,24) / [24,45)+MTP, int8 KV, 16K chunks, **min free VRAM

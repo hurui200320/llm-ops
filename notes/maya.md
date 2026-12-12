@@ -225,3 +225,68 @@ Current deployed version (`v1.2.11`, commit `fd5ebf62706ec736ab630bd05d00f1c1fac
   - **GLM**: 40% **943.1 pp / 16.6 tg**, 85% **926.1 pp / 16.2 tg** (accept `0.763/0.733`; `1.2.0` was
     `964.4/979.0` pp, `16.7/17.5` tg). The runner was busy with dev containers and unit tests (`MemAvailable`
     `7.2–8.5 GiB` vs `13 GiB` baseline); the drop was attributed to CPU contention with no re-run.
+
+# 20261212 Maya 1.2.12: multi-model speed/community wave, DS CPU-lane flow, and opt-in knob screen
+
+Current deployed version (`v1.2.12`, commit `c3aeeefda94ff1d4ec260a31fb99093417494b83`, 117 commits over `1.2.11`;
+deployed in `deploy/llama-swap.config.yaml` at commit `ac2d3fc`).
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.12-rocm-gfx1100`, digest
+    `sha256:3dfcc37c70e248c7b95585235ae764eca20059109f6f20d5fc1f979f78c34613` (30,716,892,389 B; CI run `48866669688`
+    / job `150271757080`).
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…`, hipBLASLt `100202`,
+    the vision build inputs (`glm5next_patch.py`/`tools/vision` not in the diff), the GLM chat-template mount, the
+    session ABI `0.1.27` (`project VERSION` identical in both tags: no repack, slots survive) and
+    `maya.py`/`setup.py` (compile flags, stamps, `PY_PACKAGES` untouched - the installer reuses the engines).
+- **Diff classification (152 files, +25,903/−1,309; merge base `fd5ebf62`)**:
+  - **GLM (`maya`), off-path on HIP**: the Volta work (`glm_v100` kernels, `MAYA_GLM_TP` auto/explicit tensor
+    parallelism, grouped-IQ prefill, CUDA graphs under TP) is gated on `glm_v100::compiled()`/`is_sm70_device()`;
+    the HIP build links the no-op stub and `tp_on()` is false on this layer split, so every new branch is inert.
+    DFlash2 solo drafting under `--parallel` (#1658) does not apply (MTP here, no `--parallel`). Multi-shard v4
+    `native_experts.txt` support (#1267) expands v3 packs per role, so the 3-shard Maya-M pack reads as before.
+  - **DS (`maya-ds4`), serving path**: the default two-phase CPU-lane flow (#1505/#1506; `DS4_CPU_FLOW=0` restores
+    the old schedule), bit-exact AVX-512 VNNI/VBMI CPU rows (#1558) and the SwiGLU-epilogue/NT-split rebalance -
+    exactly the #1252 suspect path of the 1.1.84 prefill regression (~71 % of prompt experts run on the CPU lane) -
+    plus the bit-for-bit indexer-chain launch fusion (b345768c; the `DS4_INDEX_TC` tensor-core path unchanged), the
+    serial-split stream hand-off fix (e32c5088; latent here, it needs `--parallel`), prefill-tail batching (#1279),
+    NUMA reader ordering (#1557; single socket, no-op), and the watchdog diagnostics (#1318). BF16 tensor-core
+    decode is CUDA sm_80+ and opt-in (`MAYA_DS4_BF16_TC`); the MXFP4 SSSE3 fast-FMA default is guarded and off this
+    quant (IQ2_XXS).
+  - **`maya-qwen4moe`**: WSL2/SYCL and Pascal fixes (not compiled for HIP lanes), the thinking-budget answer
+    reserve, and the `UD-Q5_K_XL` shard-1 checksum fix (#1655) - future-lane hygiene only.
+  - **Lossy-default audit**: no new lossy default for `maya`/`maya-ds4` on this path; `DS4_ROUTE_PRIOR`, the
+    `MAYA_DS4_DISK_SKIP_TO`/`_SKIP_KEEP_MIN`/`_SKIP_TOPP` bounds and the single-GPU-gated `MAYA_DS4_ATTN_OL`
+    stay off.
+- **Verification (3 production lanes through llama-swap)**:
+  - 7/7 gates on all lanes + GLM `:ablation` (4K `prompt_tokens` 10,579 GLM plain/alias, 1,146 both DS lanes);
+    cold starts `52.8 / 49.3 / 28.0 s` (DS / GLM / abiray; first loads of the freshly pulled image); live configs
+    match the repo copies (no `differs from the repo copy` line on any lane).
+  - Reserves: DS `vram-late` `416/416` (vanilla), `384/416` (abiray); GLM `224/224`, `1,434/870` MiB free beside
+    `1200/650`; zero `glm stall:` / `glm hc: … refused`; int8 KV and the `rl2b4`/`h64lvc` take-two kernels on both
+    cards.
+  - Slots restored: DS 10 / 2.37 GB, abiray 1 / 0.01 GB, GLM 1 / 0.24 GB.
+  - Answer identity: DS `a68ac5c2…` (modal; the 20261208 caveat), thinking-off `2665db3a…`; GLM `9eec69b5…`.
+- **CPU-flow exactness**: `DS4_CPU_FLOW_CHECK=1` on the tune tree - **0 differed of 43,776 calls** across the 52k
+  probes; the default flow is bit-for-bit the old schedule.
+- **512K ladder (tune trees, `cache_n 0`)**:
+  - **DS (2 reps/level)**: 40 % `1,279.9/1,316.7` pp (mean **1,298.3**), **25.9** tg; 85 % `1,177.9/1,187.9` (mean
+    **1,182.9**), **26.35** tg. vs 1.2.11: 40 % +1.2 % pp, 85 % **+3.4 %** pp (that point was 1,143.8; still under
+    the 1,260.0 pre-1.1.84 level); tg inside the +-3 % spread (26.35 vs 27.0 on the single-rep baseline). Floors
+    `818/417 MiB` free, `MemAvailable` `5.7-8.6 GiB`, swap flat.
+  - **GLM (1 rep)**: 40 % **968.5** pp / **18.6** tg, 85 % **952.2** pp / **16.2** tg (accept
+    `0.7916/0.7443`) - back at the 1.2.0 level (`964.4/979.0`, `16.7/17.5`) and above the load-hit 1.2.11 run; the
+    HIP GLM engine is unchanged. Floors `299/383 MiB`, `MemAvailable` `4.3-5.7 GiB`.
+- **Opt-in knob screen (52K probes, same-hour control, pp mean of 3, tg52 mean of the last 4)**:
+  - control `1,126.2` pp / `24.05` tg; `MAYA_DS4_HIP_PEER_AR_DECODE=1` `1,124.0` (-0.2 %) / `24.48` (+1.8 %);
+    `MAYA_DS4_LANE_WAVE=1` `1,079.4` (-4.2 %, one outlier rep) / `26.38` (+9.7 %); `DS4_READAHEAD_PICKED=1`
+    `1,119.4` (-0.6 %) / `23.73` (-1.3 %). The tg52 probe spreads +-20 % within one arm.
+  - `MAYA_DS4_LANE_WAVE` full ladder (2 reps): pp `1,286.9/1,165.1`, tg `26.2/27.1` vs the control point
+    `1,298.3/1,182.9`, `25.9/26.35` - the 52k tg signal did not survive (pp -0.9/-1.5 %, tg +1.2/+2.8 %).
+  - All three knobs are bit-identical on this lane (the thinking-off `2665db3a…` hash holds in every arm); none is
+    adopted, all stay off. Excluded without a run: `MAYA_DS4_ATTN_OL` (single-GPU gate), `DS4_ROUTE_PRIOR` and the
+    `MAYA_DS4_DISK_SKIP_*` family (routing changes, not exact), `DS4_HELPER_DRAFT` (EXL3), `DS4_COPY_NUMA`
+    (multi-socket), `DS4_INDEX_SDOT4` (gfx906), `MAYA_DS4_BF16_TC` (CUDA sm_80+).
+- **Follow-ups**: the DS 85 % prefill is +3.4 % above the regression point but still ~6 % under the pre-1.1.84 level;
+  the remaining gap stays in [`notes/TODO.md`](TODO.md). The 52k tg probe variance (+-20 %) means future knob screens
+  need interleaved controls or counting pairs for anything below ~5 %.
