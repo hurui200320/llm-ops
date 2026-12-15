@@ -93,18 +93,22 @@ RUN set -eux; \
     done
 
 # The GPU vision encoder (compile_vision, Linux HIP branch): llama.cpp's mtmd at the pinned commit with
-# GLM-5.3-Flash's vision tower added by the idempotent patch, on ggml's HIP backend for gfx1100.
+# GLM-5.3-Flash's vision tower added by the idempotent patch, on ggml's HIP backend for gfx1100; the HIP
+# compiler is named explicitly, as compile_vision's Linux branch does (1.2.15 onward).
 RUN set -eux; \
     cd /opt/maya; \
     python3 tools/vision/glm5next_patch.py third_party/llama.cpp; \
     jobs=$(( $(nproc) / 2 )); [ "$jobs" -ge 1 ] || jobs=1; [ "$jobs" -le 4 ] || jobs=4; \
+    clang="$(hipconfig -l)/clang++"; \
+    [ -x "$clang" ] || clang=/opt/rocm/lib/llvm/bin/clang++; \
+    [ -x "$clang" ]; \
     cmake -S tools/vision -B build-vision -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DLLAMA_DIR=/opt/maya/third_party/llama.cpp \
         -DMAYA_VISION_HIP=ON -DMAYA_VISION_HIP_TARGETS="${HIP_ARCH}" \
         -DMAYA_PORTABLE=ON \
         -DAMDGPU_TARGETS="${HIP_ARCH}" -DCMAKE_HIP_ARCHITECTURES="${HIP_ARCH}" \
-        -DCMAKE_EXE_LINKER_FLAGS=-no-pie; \
+        -DCMAKE_HIP_COMPILER="$clang" -DCMAKE_EXE_LINKER_FLAGS=-no-pie; \
     cmake --build build-vision --target maya-vision -j "$jobs"
 
 # The build must be ISA-portable: assert the ggml options took MAYA_PORTABLE's values (GGML_NATIVE OFF,
