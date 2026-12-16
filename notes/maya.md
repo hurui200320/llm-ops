@@ -290,3 +290,107 @@ deployed in `deploy/llama-swap.config.yaml` at commit `ac2d3fc`).
 - **Follow-ups**: the DS 85 % prefill is +3.4 % above the regression point but still ~6 % under the pre-1.1.84 level;
   the remaining gap stays in [`notes/TODO.md`](TODO.md). The 52k tg probe variance (+-20 %) means future knob screens
   need interleaved controls or counting pairs for anything below ~5 %.
+
+# 20261216 Maya 1.2.19: RDNA3 attention defaults, DS pick calibration, and a take-two pin screen
+
+Current deployed version (`v1.2.19`, commit `f8cbd3e0ba75bd661664dc146ea64ec5ea1017fb`, 219 commits over `1.2.12`;
+deployed in `deploy/llama-swap.config.yaml` at commit `91fc94a`).
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.19-rocm-gfx1100`, digest
+    `sha256:727f4e490251a612a1500da5faabd40234d555ce9c4dd74e3661cab795ae4a98` (30,809,107,310 B; CI run `49608535781`
+    / job `152771152137`).
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…`, the hipBLASLt tables
+    (`gfx1100-glm-hipblaslt-100202/100401/100500.txt` all present), the vision build inputs (`tools/vision` not in the
+    diff; `compile_vision`'s Linux branch now names `clang++` in `CMAKE_HIP_COMPILER`, mirrored in
+    `deploy/maya/Dockerfile`), the GLM chat-template mount, the session ABI `0.1.27` (`project` identical in both
+    tags) and the stamp schema (`setup.py`'s diff is Windows-only, `PY_PACKAGES` untouched; `maya.py` still reuses the
+    engines). `maya-glm-helper` (new target for the mixed AMD+NVIDIA layout) is not built: it is only compiled when an
+    NVIDIA card sits beside the AMD one.
+- **Diff classification (237 files, +33,822/−2,284; merge base `c3aeeefd`)**:
+  - **GLM (`maya`), HIP RDNA3 wave**: default-on HIP decode/prefill kernels (`MAYA_GLM_HIP_MLA`: WMMA2 + 32-head
+    INT8 latent DSA attention, measured upstream 2.26× faster dsa_attn; `MAYA_GLM_HIP_KDA`: vectorized KDA
+    prep/window, `kda_win` 0-ULP; 8-wave BM=128 grouped-IQ prefill kernel, 0-ULP), the #1691 pipelined-window
+    residual seam fix for plain `hc=1` packs, and the event-wait change: 1.2.14 replaced the yield spin with 8 yields
+    then 50 µs sleeps, 1.2.19 exits immediately on completion on every platform (Windows-only yield-back for the
+    multi-GPU oversleep is gated off on Linux). New bit-exact RDNA3 "take-two" defaults: `sl1b2` DSA score
+    (upstream claim 3.9-4.7× faster at 28K-130K ctx) and `h32lvc` MLA attn2 (1.58× faster at n_sel>=1024); our
+    config's `MAYA_GLM_DSA_SCORE2=rl2b4` / `MAYA_GLM_MLA_ATTN2=h64lvc` pins suppress both (screened below). Off
+    path: the Halo helper split and everything around it (peer mailbox, HIP graphs, RDNA GEMM fallback), because
+    the auto-split needs an integrated-memory APU peer and `use_rdna_gemm()` returns false when the lane sets
+    `MAYA_HIPBLASLT_TUNING`; #1683/#1688/#1696-class fixes are Windows/mixed-NVIDIA/CUDA-gated; gfx1031/gfx1200
+    support is for other cards.
+  - **DS (`maya-ds4`), serving path**: #1613 default-on per-prompt-size-class pick-path spread/flow calibration
+    (scheduling-only; `lane-times.txt` learns the spread), the AMD restart handling (02a88eed: a restarted engine
+    waits for the old one to end and its memory to come back; 97d1222f: an engine started while the server stops is
+    ended at once), ExpertStore per-layer size classes (cbf1f90f; our ISTA pack is mixed-format, so the 36 GB RAM
+    store now holds **4,179 experts across 8 size classes** instead of 3,512 in uniform 10.2 MB slots — +667 in-RAM
+    experts at the same cap; opt-in `DS4_STORE_PIN` stays off), the RDNA WMMA prefill kernel (`ds4_rdna_pf.inc`,
+    IQ3_XXS/IQ4_XS only — off-path for our IQ2_XXS pack), IQ1_S CPU VNNI path (other quant), #1507 ol race fix (needs
+    `MAYA_DS4_ATTN_OL`, not deployed), `MAYA_DS4_GRAPHS` (HIP no-op stubs) and `MAYA_DS4_FLY_WINDOW` (opt-in,
+    approximate — stays off). DeepSeek-V4.1-Flash-1214 and Intel Arc DeepSeek are future-lane additions (our 1017 pack
+    and lanes unchanged).
+  - **`maya-qwen4moe`**: gfx1100 takes the RDNA3 prompt paths (#1660), the multi-GPU peer-copy probe (#1712,
+    `MAYA_Q4_GPU_PEER=0` opt-out), PLE prewarm (#1668) and verify copy-back (#1671) — future-lane hygiene only.
+  - **Installer/pack**: `maya.py` (+1196 lines: 1214 model entries, `choose_hip_gpus`, the Linux rocBLAS Tensile
+    check, `MAYA_NO_OPEN`, AMD restart wait, pack_gguf planning flags, `DS4_VALIDATED_CC`/Pascal gates);
+    `tools/ds4/pack_gguf.py` now writes a `model_name` line into `ds4.txt`, so the pack-tools source hash changes -
+    but the serve path does not call the pack step (only setup does), so existing packs stay as they are (observed:
+    `ds4.txt` untouched at its Nov 4 build, no `model_name` line) and the `ds4.txt` size change does not clear the
+    kept DS conversations.
+  - **Lossy-default audit**: no new lossy default on the `maya`/`maya-ds4` serving paths. `MAYA_DS4_FLY_WINDOW`
+    (approximate verification) is opt-in and stays off; the new `sl1b2`/`h32lvc` defaults are 0-ULP bit-exact by
+    design - `sl1b2` adopted by retiring the `MAYA_GLM_DSA_SCORE2`/`MAYA_GLM_MLA_ATTN2` pins after the screen below.
+- **Verification (3 production lanes through llama-swap)**:
+  - 7/7 gates on all lanes + GLM `:ablation` (4K `prompt_tokens` 10,579 GLM plain/alias, 1,146 both DS lanes):
+    6/6 gate.py (chat, tool call, `reasoning_effort: none`, primes, fenced code, 420x420 picture) + gate4k.py (3840x2160
+    picture). Cold starts `52.0 / 33.1 / 26.8 s` (DS / GLM / abiray; 1.2.12: 52.8 / 49.3 / 28.0).
+  - Live configs match the repo copies (no `differs from the repo copy` line on any lane); GLM vision footprint
+    pinned 4711 MiB; both DS `ds4.txt` already carried the 1140 picture budget (no rewrite line).
+  - Slots kept: DS vanilla 2 / 0.02 GB (8 aged/incomplete refused by the engine's 7-day TTL), abiray 1 / 0.01 GB,
+    GLM 1 / 0.24 GB; the GLM slot was taken back at 10,578 tokens (the gate's 4K conversation). No pack rebuild.
+  - Reserves: DS vanilla free-with-loaded 1,626/1,626 MiB (reserve 1,664; the new build's key had no late record, so
+    first start ran with late 0) and the adaptation warnings stepped 288 → 384 → 416 MiB - the 1.2.12 pattern;
+    abiray 1,636/1,622 → 288/384/416. GLM 1,202/676 MiB beside the 1,200/650 reserves (`late` 0/32 for this build's
+    key), zero `glm stall:` and no `glm hc: ... refused`; int8 KV and the `rl2b4`/`h64lvc` take-two kernels active
+    on both cards.
+  - GLM kernel notes: `glm mv: dense GEMVs on the RDNA3 kernel` on both cards (new default path); `glm experts:
+    IQ2_S gate/up on the original kernel (token path)` (the LDS-cached gate/up is helper-only); `prefill gemm:
+    hipBLASLt tuning enabled (60 rows, gfx1100, version 100202)` - the tuning-table env still selects the hipBLASLt
+    GEMMs (`use_rdna_gemm()` false).
+  - DS warning: `--tp 2: the experts' 256-value blocks split n_ff 2304 no other way` (#1544) on both lanes, expected
+    (the fall-back is kept unless `MAYA_DS4_TP_ERROR=1`).
+- **512K ladder (tune trees, `cache_n` 0)**:
+  - **DS (2 runs x 2 reps/level = 4 reps a level)**:
+    - r1: 40 % pp `1,304.60 / 1,348.10` (mean **1,326.35**), **26.60** tg; 85 % pp `1,176.20 / 1,186.80` (mean **1,181.50**),
+      **27.50** tg.
+    - r2: 40 % pp `1,289.50 / 1,284.60` (mean **1,287.05**), **27.20** tg; 85 % pp `1,199.80 / 1,198.60` (mean **1,199.20**),
+      **27.75** tg.
+    - Pooled: 40 % pp mean **1,306.7** (+0.65 % vs 1.2.12's 1,298.3), tg mean **26.9** (vs 25.9, +3.9 %); 85 % pp mean
+      **1,190.35** (+0.63 % vs 1,182.9), tg mean **27.6** (vs 26.35, +4.8 %). Answer identity: thinking-off `2665db3a…`
+      (canonical, both runs), thinking-on `a68ac5c2…` (r2, the modal hash) and `50e9af4a…` (r1, run-to-run variant).
+  - **GLM (1 rep, control)**: 40 % pp **1,202.30** / tg **17.60** (accept 0.7863), 85 % pp **1,181.60** / tg **18.50**
+    (accept 0.7565). vs 1.2.12 r1 `968.50 / 952.20` pp, `18.60 / 16.20` tg: **pp +24 %** at both levels (the 8-wave
+    BM=128 grouped-IQ prefill kernel, 0-ULP; answer hash canonical `9eec69b5…`), tg within the existing run-to-run
+    spread (40 % -5 %, 85 % +14 %, acceptance 0.7565 vs 0.7443).
+  - **GLM `sl1b2` arm (`glm-b1216-sc-r1`, pins dropped)**: 40 % pp **1,201.10** / tg **19.10** (accept 0.7670), 85 % pp
+    **1,204.50** / tg **18.30** (accept 0.7437), answer hash canonical `9eec69b5…`; engine log `glm dsa scores …
+    sl1b2`. vs the control ladder r1 (`1,202.30 / 1,181.60` pp, `17.60 / 18.50` tg): pp `-0.1 % / +1.9 %`, tg
+    `+8.5 % / -1.1 %`. **Adopted**: the `MAYA_GLM_DSA_SCORE2=rl2b4` pin (and the dead `MAYA_GLM_MLA_ATTN2=h64lvc`
+    pin) removed from `deploy/maya/configs/glm53f-iq2s/` - the lane runs the 1.2.19 defaults (`sl1b2` DSA score,
+    `glm_hip_mla` decode attention); screen table in [`notes/glm/5.3-flash.md`](glm/5.3-flash.md) 20261216.
+- **GLM take-two pin screen (52K probes + 512K ladder; full table in [`notes/glm/5.3-flash.md`](glm/5.3-flash.md)
+  20261216)**:
+  - The new RDNA3 defaults (`sl1b2` DSA score with `MAYA_GLM_DSA_SCORE2` unset; `h32lvc` MLA attn2 with
+    `MAYA_GLM_MLA_ATTN2` unset) against the deployed pins (`rl2b4`/`h64lvc`). The `MAYA_GLM_MLA_ATTN2` pin is dead on
+    1.2.19: 1.2.12 logged `glm mla split attention: … h64lvc` on both cards, 1.2.19 logs none - the new default-on
+    `glm_hip_mla` WMMA2 kernel intercepts decode attention before the old take-two path. Only the DSA-score pin is a
+    live knob; `sc`/`both` arms switch `glm dsa scores` to `sl1b2`.
+  - Clean slot-cleared screen (slots cleared per arm, cold pp probes `cache_n=0`, interleaved controls): pp neutral
+    (ctl 858.5-869.0, `sl1b2` 867.0-870.0); tg52 ctl mean 37.42 (36.67-37.83, 5 runs) vs `sl1b2` mean 39.94
+    (36.78-43.38, two runs ~43, three at control - not significant, never below control); identical engine placement
+    and reserves per arm; completion hash identical on every rep. The answer probe gave both `f8e30bbe…` and the
+    canonical `9eec69b5…` under **both** configs (arm-independent near-tie flip in the generated `primes()` body;
+    1.2.12 and earlier never flipped) - a 1.2.19 default-kernel observation to watch.
+  - **Adopted**: `MAYA_GLM_DSA_SCORE2` and the dead `MAYA_GLM_MLA_ATTN2` removed from the GLM lane config after the
+    `sl1b2` ladder cleared the bar (pp neutral, tg +8.5 % at 40 % / parity at 85 %, canonical hash; ladder above).

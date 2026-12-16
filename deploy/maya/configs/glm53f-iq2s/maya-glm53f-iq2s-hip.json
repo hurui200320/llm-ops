@@ -41,8 +41,6 @@
     "MAYA_GLM_PREFILL_SUB": "1024",
     "MAYA_GLM_PREFILL_MB": "6144",
     "MAYA_GLM_PRESTAGE": "160",
-    "MAYA_GLM_MLA_ATTN2": "h64lvc",
-    "MAYA_GLM_DSA_SCORE2": "rl2b4",
     "MAYA_GLM_SLOTS": "4",
     "MAYA_GLM_SLOT_GB": "16",
     "MAYA_GLM_SLOT_KEEP": "1",

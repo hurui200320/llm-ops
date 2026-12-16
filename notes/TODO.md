@@ -23,7 +23,10 @@
   before chasing. Re-measured 20261212 on 1.2.12 with 2 reps: pp 85 % 1,182.9 vs 1,143.8 (+3.4 %; the
   pre-regression point is 1,260.0), pp 40 % 1,298.3 vs 1,282.9 (+1.2 %), tg 26.35/25.90 inside the +-3 %
   spread. The default CPU flow (#1505/#1506) and the AVX-512 VNNI/VBMI rows (#1558) recovered part of the gap;
-  ~6 % remains at 85 %. Record: notes/maya.md 20261212.
+  ~6 % remains at 85 %. Record: notes/maya.md 20261212. Re-measured 20261216 on 1.2.19 (2 runs x 2 reps a level,
+  pooled): pp 85 % 1,190.35 (+0.6 % vs 1,182.9; still ~5.5 % under the 1,260.0 point), pp 40 % 1,306.7 (+0.65 %),
+  tg 27.6 / 26.9 (+4.8 % / +3.9 %; the RAM store now holds 4,179 experts in 8 size classes vs 3,512). The gap
+  stays open. Record: notes/maya.md 20261216.
 + Bench GLM with ablation alias? Also remove the derisked lane bench result
   + speed, tool call, reasoning, coding
 + Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache f16, 512K context with vision and MTP
@@ -35,4 +38,3 @@
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
   + Drop strata if it need to repack the GGUFs (like Qwen4 35B A3B)
 + ISTA DASLab dsv41f 1214 and sc117 or abiray's abliterated quant? Should be identical to 1017, just different weight
-+ Update project maya

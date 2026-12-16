@@ -264,7 +264,7 @@ the same need with off = 100% vanilla. Record: [notes/glm/5.3-flash.md](../../no
 | `MAYA_GLM_PRESTAGE=160` | the prompt **prestage ring** (deployed 2026-11-07). The engine skips it on a split by default (`ring_max = has_moe && n_parts_ == 1 ? kPreSlots : 0`); 160 experts of the next layer's most routed RAM-tier ones are copied into a pool-tail buffer while attention runs, when the PCIe link is otherwise idle. Costs 1,371 MB of the prompt borrow (3,381/3,994 -> 4,751/5,365 MB a card, still under the 6,144 cap) and nothing at decode: **+8.0 % pp at 40 % and +5.4-7.3 % at 85 %** (screening 973.7 / 1012.7 t/s, 2-rep final 968.5 / 994.9, controls 901.7 / 944.2); tg, floors (271 MiB other / 434 MiB monitor) and `MemAvailable` (12.8-13.1 GiB) unchanged, swap flat. 240 experts brushes CUDA1's borrow cap and measures 0.6 % slower. Mechanism: RAM-sourced demand staging 17.5 -> 0.10 GB a chunk, total PCIe 33.7 -> 17.7 GB |
 | `MAYA_GLM_RESERVE_MB=1200` | headroom kept free on the **monitor** card, sizing its expert pool. Since 1.1.74 (#1026) the reserve is kept free for the whole run and the engine's measured post-pool allocations (32 MiB at load, 224 after serving; `<pack>/vram-late.txt`) sit beside it: free-with-loaded 1436 MiB on 1.1.92 (reserve 1200 + 224 `late`), the next start places ~28 fewer experts on this card at no measured cost (notes/maya.md 20261123/20261128/20261203). It stays 1200 because the picture turn is lent from the pool, not the reserve: **527 MiB idle, 1164 MiB during a 4K picture turn** (with `VISION_FOOTPRINT_MB` below; without it the encoder's shortfall dipped the turn to 28-35 MiB) |
 | `MAYA_GLM_RESERVE_LATER_MB=650` | the same for the later (x4, no-display) card: free-with-loaded 872 MiB (the 224 MiB `late` beside it) on 1.1.92. The asymmetric reserve is why the x4 card's pool can grow without over-reserving the monitor |
-| `MAYA_GLM_MLA_ATTN2=h64lvc`, `MAYA_GLM_DSA_SCORE2=rl2b4` | the decode-only "take-two" kernels for the F32 MLA split attention and the sparse indexer (MLA_MMA is compiled out on HIP); since 1.1.84 a window's tokens take `DSA_SCORE2` too. **Bit-exact**; +1 % at 52K and +5-10 % tg at 200-450K, pp untouched |
+| (pins retired 1.2.19) | the 1.1.84 "take-two" pins `MAYA_GLM_MLA_ATTN2=h64lvc` / `MAYA_GLM_DSA_SCORE2=rl2b4` selected the decode-only kernels for the F32 MLA split attention and the sparse indexer (bit-exact; +1 % at 52K, +5-10 % tg at 200-450K). 1.2.19's default-on HIP kernels supersede both: `glm_hip_mla` (WMMA2 + INT8 latent attention) intercepts decode attention before the old MLA take-two path, and the new bit-exact `sl1b2` DSA-score default runs when unpinned - screened 20261216: pp neutral, 52K tg mean +6.7 % (never below control), 512K ladder +8.5 % tg at 40 % / parity at 85 %, canonical answer hash; pins removed from the lane config ([notes/glm/5.3-flash.md](../../notes/glm/5.3-flash.md) 20261216) |
 | `MAYA_GLM_RAM_GB=36` | fixed pinned RAM expert tier - the DeepSeek lane's `--ssd-cache 36` analogue. Measured: 35.98 GB across the parts (17.57 + 18.41); the rest of the off-card experts stream from the SSD. 40 GB buys ~5 % tg at 85 % but costs ~5 % pp and ~3 GB of swap on this 62 GiB host |
 | `MAYA_GLM_SLOTS=4`, `MAYA_GLM_SLOT_GB=16` | conversation slots on **disk** (`<pack>/slots`). GLM has no RAM-slot tier: one 512k fp16 slot is ~5.9 GB of KV, so the DS4 lane's RAM parking (`MAYA_DS4_SLOT_RAM_GB=6`) would hold a single slot. 16 GB holds ~2 full-context slots, more when shorter |
 | `MAYA_GLM_SLOT_KEEP=1` | slots survive a llama-swap stop/restart (the engine writes them at QUIT; `docker stop -t 120` covers `MAYA_ENGINE_QUIT_S` 50) |
@@ -276,14 +276,14 @@ Kept slots: the session identity carries the session ABI (`engine=0.1.27`) and t
 `index.txt`, `dense.bin`, `native_experts.txt`; DS: `ds4.txt`/`engram.bin`/`tensors.txt` + the shard sizes), so an
 engine bump alone keeps the conversations but a pack rebuild clears them. Slots also expire after 7 days unused
 (`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. The 1.2.19 bump
-re-indexes the DS packs once (upstream's `pack_gguf.py` now writes a `model_name` line into `ds4.txt`, changing its
-size): both DS lanes' kept conversations re-prefill, while the GLM pack tools are unchanged and the GLM slot
-survives. The 1.2.12 bump (ABI and packs unchanged) had kept all three (DS 10 / 2.37 GB, abiray 1 / 0.01 GB, GLM
-1 / 0.24 GB). Bump records: [notes/maya.md](../../notes/maya.md) 20261107 onward.
+left the packs and slots as they were (the serve path never re-runs `pack_gguf.py`; upstream's new `model_name`
+write only appears on a setup/pack rebuild): DS vanilla kept 2 conversations / 0.02 GB (8 aged ones refused by the
+7-day TTL), abiray 1 / 0.01 GB, GLM 1 / 0.24 GB. Bump records: [notes/maya.md](../../notes/maya.md) 20261107 onward.
 
 Bump verification (the functional gates, cold starts, live-config equality, reserve honesty, slot outcomes,
 answer-identity hashes, 512k ladders and the opt-in knob screens behind every number above) is recorded per bump
-in [notes/maya.md](../../notes/maya.md): 1.2.12 on 20261212, the bumps before it 20261104-20261211.
+in [notes/maya.md](../../notes/maya.md): 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps before it
+20261104-20261211.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
 every rep, acceptance 0.760 / 0.788; auto split [0,24) / [24,45)+MTP, int8 KV, 16K chunks, **min free VRAM
