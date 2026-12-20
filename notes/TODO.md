@@ -38,3 +38,5 @@
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
   + Drop strata if it need to repack the GGUFs (like Qwen4 35B A3B)
 + ISTA DASLab dsv41f 1214 and sc117 or abiray's abliterated quant? Should be identical to 1017, just different weight
++ Mistral 5 Nano?
++ Muse Glimmer 1.5? This is a dense model so might stick with llamacpp, speed might be slow.
