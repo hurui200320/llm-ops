@@ -1,7 +1,7 @@
 # Maya (AMD / HIP) deployment
 
-The Maya image is **our own build** (pushed by the workflow, tag `1.2.19-rocm-gfx1100`), made by
-[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.19`
+The Maya image is **our own build** (pushed by the workflow, tag `1.2.33-rocm-gfx1100`), made by
+[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.33`
 with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`), its **Qwen4-35B-A3B
 engine** (`maya-qwen4moe`) and the **GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
 inside AMD's ROCm `7.2.1` dev container, plus
@@ -16,13 +16,13 @@ model (or uses files you already have), builds its pack and serves. Historical c
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.19-rocm-gfx1100` (Maya `v1.2.19`, GLM + DeepSeek + Qwen4 engines,
+Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100` (Maya `v1.2.33`, GLM + DeepSeek + Qwen4 engines,
 `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
 [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
 | --- | --- |
-| Maya source | `mw00/project-maya` tag `v1.2.19` |
+| Maya source | `mw00/project-maya` tag `v1.2.33` |
 | llama.cpp | commit `3cf03257f219afbe7334045ff7c6a06ac68c627d` (maya's `setup.py` pin; gated by the workflow) |
 | Base image (build + runtime) | `docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete` |
 | GPU arch | `gfx1100` only |
@@ -59,10 +59,10 @@ docker run -d --name maya --init --restart unless-stopped \
   -v /mnt/unenc-xfs/models/maya/<shard folder>:/data/model:ro \
   -e PACK_BUILD=1 \
   -e PORT=8080 -e GPU=0 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.19-rocm-gfx1100
+  ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100
 ```
 
-`1.2.19-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
+`1.2.33-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
 
 - One **data tree per model** (the strata pattern): `/mnt/unenc-xfs/maya/<model name>` holds everything the lane
   derives — the pack, the vision tower, the installed configs (`/data/config/`) — so lanes never share state. The
@@ -117,7 +117,7 @@ docker run -d --name maya-setup --init --rm \
   --ulimit memlock=-1:-1 --shm-size 2g \
   -v /mnt/unenc-xfs/maya/<model name>:/data \
   -e GPU=0 -e CONTEXT=262144 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.19-rocm-gfx1100 \
+  ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100 \
   --setup --backend hip --yes --no-start \
   --model glm-maya-s --gguf-dir /data/models/GLM-5.3-Flash-Maya-S \
   --host 0.0.0.0 --port 8080
@@ -138,7 +138,7 @@ docker logs -f maya-setup    # wait for the setup to finish, then it exits
 ### Serve
 
 ```sh
-docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.19-rocm-gfx1100
+docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100
 ```
 
 With no arguments the entrypoint serves the newest `/data/config/maya-*-hip.json` (`--backend hip --config … --host
@@ -275,10 +275,10 @@ the same need with off = 100% vanilla. Record: [notes/glm/5.3-flash.md](../../no
 Kept slots: the session identity carries the session ABI (`engine=0.1.27`) and the pack files' sizes (GLM:
 `index.txt`, `dense.bin`, `native_experts.txt`; DS: `ds4.txt`/`engram.bin`/`tensors.txt` + the shard sizes), so an
 engine bump alone keeps the conversations but a pack rebuild clears them. Slots also expire after 7 days unused
-(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. The 1.2.19 bump
-left the packs and slots as they were (the serve path never re-runs `pack_gguf.py`; upstream's new `model_name`
-write only appears on a setup/pack rebuild): DS vanilla kept 2 conversations / 0.02 GB (8 aged ones refused by the
-7-day TTL), abiray 1 / 0.01 GB, GLM 1 / 0.24 GB. Bump records: [notes/maya.md](../../notes/maya.md) 20261107 onward.
+(`MAYA_DS4_SLOT_DAYS` / `MAYA_GLM_SLOT_DAYS`, default 7); aged conversations re-prefill on return. An engine bump
+alone leaves the packs and slots as they are (the serve path never re-runs `pack_gguf.py`; upstream's `model_name`
+write only appears on a setup/pack rebuild); each bump's kept conversations and TTL refusals are recorded in
+[notes/maya.md](../../notes/maya.md). Bump records: [notes/maya.md](../../notes/maya.md) 20261107 onward.
 
 Bump verification (the functional gates, cold starts, live-config equality, reserve honesty, slot outcomes,
 answer-identity hashes, 512k ladders and the opt-in knob screens behind every number above) is recorded per bump
@@ -387,14 +387,14 @@ Operational notes:
 On a machine with Docker and ~40 GB free (the ROCm SDK, the compile and the image), e.g. fedora-tuf:
 
 ```sh
-git clone --depth 1 --branch v1.2.19 https://github.com/mw00/project-maya.git maya   # next to this repo
+git clone --depth 1 --branch v1.2.33 https://github.com/mw00/project-maya.git maya   # next to this repo
 docker build -f deploy/maya/Dockerfile \
   --build-arg BASE_IMAGE=docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete \
   --build-arg ROCM_VERSION=7.2.1 \
   --build-arg LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d \
   --build-arg HIP_ARCH=gfx1100 \
   --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe \
-  --build-arg MAYA_REV=v1.2.19 \
+  --build-arg MAYA_REV=v1.2.33 \
   --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -t llm-ops-maya:local .
 ```
