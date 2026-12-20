@@ -38,5 +38,8 @@
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
   + Drop strata if it need to repack the GGUFs (like Qwen4 35B A3B)
 + ISTA DASLab dsv41f 1214 and sc117 or abiray's abliterated quant? Should be identical to 1017, just different weight
-+ Mistral 5 Nano?
-+ Muse Glimmer 1.5? This is a dense model so might stick with llamacpp, speed might be slow.
+  + Or maybe build our own version if we can replicate ISTA DASLab's official setup (especially the corpus)
++ Mistral 5 Nano? Maya-L is the original MXFP4 release. No need to wait ISTA DASLab. But need to find abliterations, or testing the ablation.
+  + This model has a max 1540px image size limit from the model config json. Project maya supports this. This means the model can never read native 4k images. And small text like manga conversation might not be as good as qwen3.8 fn. So this won't replace Qwen3.8 FN and Qwen4 Flash.
+  + Model card said it support FP8 kv cache, but project maya use f16 as default.
++ Remove `openjev-q80-vision`?
