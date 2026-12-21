@@ -466,3 +466,20 @@ deployed in `deploy/llama-swap.config.yaml` at commit `4abc2bf`).
       screen produced it under both configs; the engine sources are unchanged since 1.2.19) - still to watch.
 - **TODO**: the DS 85 % prefill gap entry re-measured (`notes/TODO.md`, 20261221): 1,213.2 vs the 1,260.0 pre-1.1.84
   point - the gap narrows to ~3.7 % and stays open.
+
+# 20261221 Maya image CI: qwen4moe compiled for one arch, ds4 toggle removed
+
+- **Diagnosis (CI run `50661358400` / job `156324700680`, 90 min 46 s)**: the image build step was 84.5 min
+  (18:16-19:40). Layer #14 (engines) took 75.5 min: `maya` 8.2 min, `maya-ds4` 3.6 min, `maya-qwen4moe` 63.6 min;
+  layer #15 (vision) took 8.0 min. `maya-qwen4moe` was compiled for 13 HIP targets
+  (`gfx906;gfx90a;gfx942;gfx950;gfx1030;gfx1031;gfx1100;gfx1101;gfx1102;gfx1150;gfx1151;gfx1200;gfx1201`), producing
+  a 442 MB fat binary. Cause: `cmake/qwen4moe.cmake` ignores `CMAKE_HIP_ARCHITECTURES` once the top-level Maya build
+  has enabled HIP and falls back to its default `Q4_HIP_ARCHITECTURES` list; `maya.py` passes
+  `-DQ4_HIP_ARCHITECTURES=<archs>` explicitly, `deploy/maya/Dockerfile` did not.
+- **Fix**: `deploy/maya/Dockerfile` passes `-DQ4_HIP_ARCHITECTURES="${HIP_ARCH}"` (`gfx1100`) alongside
+  `CMAKE_HIP_ARCHITECTURES`, matching `compile_engine_hip`. Both RX 7900 XTX cards are gfx1100, and the image is
+  gfx1100-only by design, so the other 12 device targets were never used.
+- **Workflow**: removed the `include_ds4` `workflow_dispatch` input; `ENGINES` is now a fixed workflow env
+  (`maya,maya-ds4,maya-qwen4moe`) so `maya-ds4` is always built and smoke-tested. The `push` input remains.
+- **Measurement**: pending the next workflow run; expected engine build to drop from ~75 min to the time of `maya`
+  plus `maya-ds4` plus single-arch `maya-qwen4moe` (and `maya-qwen4moe` binary size to shrink from 442 MB).

@@ -23,11 +23,6 @@ name: maya-image
 on:
   workflow_dispatch:
     inputs:
-      include_ds4:
-        description: "Also build the DeepSeek engine (maya-ds4)"
-        required: true
-        default: true
-        type: boolean
       push:
         description: "Push the image to GHCR (off: build and smoke-test only)"
         required: true
@@ -46,6 +41,8 @@ env:
   BASE_IMAGE: docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete
   # The one GPU family this image is compiled for (RX 7900 XT / XTX, Navi 31).
   HIP_ARCH: gfx1100
+  # All three engines are always built (maya-ds4 is required by the deployed lanes).
+  ENGINES: maya,maya-ds4,maya-qwen4moe
   # The hipBLASLt version the shipped gfx1100 GLM tuning table is for (7.2.1's hipBLASLt 1.2.2).
   HIPBLASLT_TABLE_VERSION: "100202"
 
@@ -124,8 +121,6 @@ jobs:
           echo "base: $digest"
 
       - name: Build the image (engines + vision compiled in the ROCm dev container)
-        env:
-          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4,maya-qwen4moe' || 'maya,maya-qwen4moe' }}
         run: |
           set -euo pipefail
           docker build \
@@ -143,17 +138,13 @@ jobs:
           docker image inspect "$IMAGE:$IMAGE_TAG" --format 'built {{.RepoTags}} {{.Size}} bytes'
 
       - name: "In-image smoke test: the engines load and report (no GPU needed)"
-        env:
-          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4,maya-qwen4moe' || 'maya,maya-qwen4moe' }}
         run: |
           set -euo pipefail
           # dynamic linking resolves every ROCm library at exec, so --help/--version prove the runtime libs are there
           docker run --rm --entrypoint /opt/maya/build-hip/maya "$IMAGE:$IMAGE_TAG" --help > /dev/null
           echo "maya --help: OK"
-          if printf '%s' "$ENGINES" | grep -q maya-ds4; then
-            docker run --rm --entrypoint /opt/maya/build-hip/maya-ds4 "$IMAGE:$IMAGE_TAG" --version
-            echo "maya-ds4 --version: OK"
-          fi
+          docker run --rm --entrypoint /opt/maya/build-hip/maya-ds4 "$IMAGE:$IMAGE_TAG" --version
+          echo "maya-ds4 --version: OK"
           docker run --rm --entrypoint /opt/maya/build-hip/maya-qwen4moe "$IMAGE:$IMAGE_TAG" --version
           echo "maya-qwen4moe --version: OK (prints the Project Maya attribution notice)"
           set +e
@@ -182,8 +173,6 @@ jobs:
           '
 
       - name: "In-image smoke test: the installer reuses the engines (stamps match) and the venv is complete"
-        env:
-          ENGINES: ${{ inputs.include_ds4 && 'maya,maya-ds4,maya-qwen4moe' || 'maya,maya-qwen4moe' }}
         run: |
           set -euo pipefail
           docker run --rm --entrypoint python3 "$IMAGE:$IMAGE_TAG" /opt/maya/tools/stamps.py verify \
@@ -200,7 +189,7 @@ jobs:
             echo "### Maya image"
             echo ""
             echo "- image: \`${IMAGE}:${IMAGE_TAG:-?}\` (Maya \`${MAYA_REF}\` ${MAYA_COMMIT:-?}, pushed: ${{ inputs.push }})"
-            echo "- engines: \`${{ inputs.include_ds4 && 'maya (GLM-5.3-Flash) + maya-ds4 (DeepSeek-V4.1-Flash) + maya-qwen4moe (Qwen4-35B-A3B)' || 'maya (GLM-5.3-Flash) + maya-qwen4moe (Qwen4-35B-A3B)' }}\` + \`maya-vision\`, arch \`${HIP_ARCH}\`"
+            echo "- engines: \`maya (GLM-5.3-Flash) + maya-ds4 (DeepSeek-V4.1-Flash) + maya-qwen4moe (Qwen4-35B-A3B)\` + \`maya-vision\`, arch \`${HIP_ARCH}\`"
             echo "- base: \`${BASE_IMAGE}\` ${BASE_DIGEST:-?}"
             echo "- llama.cpp: \`${LLAMA_COMMIT}\`; tuned table: \`tools/hip/${HIP_ARCH}-glm-hipblaslt-${HIPBLASLT_TABLE_VERSION}.txt\`"
             out="$(docker run --rm --entrypoint /bin/sh "$IMAGE:$IMAGE_TAG" -c \

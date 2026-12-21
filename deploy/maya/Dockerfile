@@ -66,8 +66,9 @@ shutil.move(str(next(pathlib.Path('_unpack').iterdir())), 'llama.cpp')"; \
     test -d llama.cpp/gguf-py
 
 # The GLM engine, DeepSeek's and Qwen4-35B-A3B's: compile_engine_hip's configure line (maya.py, Linux branch) with
-# gfx1100 only. maya-qwen4moe needs no extra configure: cmake/qwen4moe.cmake is included by the top-level CMakeLists
-# by default (MAYA_QWEN4MOE=ON) and its HIP kernels take Q4_HIP_ARCHITECTURES' default list, which covers gfx1100.
+# gfx1100 only. Q4_HIP_ARCHITECTURES is passed explicitly as maya.py does: cmake/qwen4moe.cmake ignores
+# CMAKE_HIP_ARCHITECTURES once the top-level build has enabled HIP, and its default list would compile the GPU kernels
+# for every supported AMD target (13 architectures, about an hour of extra compile and a 442 MB fat binary).
 # Jobs as maya.py sizes them for HIP builds (half the cores, at most 4: each clang takes 2-4 GB).
 # MAYA_PORTABLE=ON: the image must run on every host maya accepts (maya.py's check_pc floor is AVX2), so ggml
 # must not inherit the build host's ISA: maya's CMakeLists forces GGML_NATIVE per platform and MAYA_PORTABLE
@@ -86,6 +87,7 @@ RUN set -eux; \
         -DMAYA_PREFILL_MMQ=ON -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF \
         -DMAYA_PORTABLE=ON \
         -DCMAKE_HIP_ARCHITECTURES="${HIP_ARCH}" \
+        -DQ4_HIP_ARCHITECTURES="${HIP_ARCH}" \
         -DCMAKE_HIP_COMPILER="$clang" -DCMAKE_PREFIX_PATH=/opt/rocm \
         -DMAYA_GGML_DIR=/opt/maya/third_party/llama.cpp; \
     for target in $(printf '%s' "$ENGINES" | tr ',' ' '); do \
