@@ -282,8 +282,8 @@ write only appears on a setup/pack rebuild); each bump's kept conversations and 
 
 Bump verification (the functional gates, cold starts, live-config equality, reserve honesty, slot outcomes,
 answer-identity hashes, 512k ladders and the opt-in knob screens behind every number above) is recorded per bump
-in [notes/maya.md](../../notes/maya.md): 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps before it
-20261104-20261211.
+in [notes/maya.md](../../notes/maya.md): 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
+before it 20261104-20261211.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
 every rep, acceptance 0.760 / 0.788; auto split [0,24) / [24,45)+MTP, int8 KV, 16K chunks, **min free VRAM

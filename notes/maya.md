@@ -394,3 +394,75 @@ deployed in `deploy/llama-swap.config.yaml` at commit `91fc94a`).
     1.2.12 and earlier never flipped) - a 1.2.19 default-kernel observation to watch.
   - **Adopted**: `MAYA_GLM_DSA_SCORE2` and the dead `MAYA_GLM_MLA_ATTN2` removed from the GLM lane config after the
     `sl1b2` ladder cleared the bar (pp neutral, tg +8.5 % at 40 % / parity at 85 %, canonical hash; ladder above).
+
+# 20261221 Maya 1.2.33: unchanged GLM, DS RDNA3 bit-exact default kernels, and parity
+
+Current deployed version (`v1.2.33`, commit `dce6cdc8f0edbfd2caaf15b43bb9ac2ab5343f40`, 361 commits over `1.2.19`;
+deployed in `deploy/llama-swap.config.yaml` at commit `4abc2bf`).
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100`, digest
+    `sha256:b07b2af6c02fcbe451139be3d46784ec5e0e4cb7751bad6c3ad0393f0d2d6578` (30,829,255,976 B on the runner; CI run
+    `50661358400` / job `156324700680`).
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…`, the hipBLASLt tables
+    (`gfx1100-glm-hipblaslt-100202.txt`, 62 rows), the vision build inputs (`tools/vision` unchanged; `maya.py`'s
+    `compile_engine_hip`/`compile_vision` lines untouched), the GLM chat-template mount, the session ABI `0.1.27`
+    (`project(maya VERSION 0.1.27)` unchanged in both tags) and the stamp schema (`setup.py`'s diff is Intel GPU
+    enumeration only, `PY_PACKAGES` untouched). `maya-ds4 --version`: `maya-ds4 1.2.33 (build dce6cdc8…)`.
+    `maya-nemochonk` (Mistral 5 Nano, new in 1.2.23) is not in `ENGINES`; `maya-qwen4moe` is built but has no lane.
+- **Diff classification (372 files, +126,438/−3,278; merge base `f8cbd3e0` = the v1.2.19 tag, linear history)**:
+  - **GLM (`maya`)**: engine sources effectively untouched - `src/core` changes only `glm_ablate.cu` (the ablation
+    capture's `ablcap::put` writes from the TP lead only) and `ablate_capture.hpp` (2 lines). The 1.2.19 defaults
+    carry over: `glm dsa scores: … sl1b2`, int8 KV, RDNA3 dense GEMVs, hipBLASLt tuning `100202`; zero `glm stall:`,
+    no `glm hc: ... refused`, reserves 1,202/676 MiB beside 1,200/650 (`late` 0/32).
+  - **DS (`maya-ds4`)**: the active release train. v1.2.21 `a2aa7061` default-on **bit-exact** RDNA3/HIP prompt and
+    decode speedups; the RDNA WMMA prefill kernel (`ds4_rdna_pf.inc`) now covers IQ1_S/IQ2_XXS/IQ3_XXS/IQ4_XS -
+    **IQ2_XXS is on-path for our ISTA pack** (header: exact same dequantized FP16 values and SwiGLU as
+    `set_tc_kernel`; opt-out `DS4_IQ_RDNA_PF=0`). Two more default-on claimed-bit-exact switches: `MAYA_IQ_MV_SPLIT16`
+    (matvec launch split, "the same bits", opt-out `=0`) and `MAYA_IQ_Q6_LPR8` (HIP-default-on Q6_K matvec path for
+    our Q6_K n-gram tables, opt-out `=0`). Adaptive placement planner `ds4_adapt.hpp` (host helper/placement logic;
+    helper mode is off-path here). #1803: a default speed-up whose self-check mismatches under a newer ROCm/LLVM now
+    turns itself off with one warning instead of stopping; #1815 TP GGUF uneven-split alignment guard (dormant on our
+    even `--tp 2`); #1760 ablation-capture TP deadlock fix (off-path); opt-ins `--repeatable`/`MAYA_DS4_LAST_WINDOW`
+    (#1743) and `MAYA_DS4_DRAFT_MAX` (#1816/#1817) stay off. Server fixes ride along: #1749 malformed tool names ->
+    HTTP 400, #1751 graceful shutdown restored, #1777/#1794 stronger default agent-loop guard, #1863 `id_slot`
+    conversation pinning (opt-in). #1864 (ROCm 7.2 / clang 21 `alignas` HIP fix) is nemochonk-only.
+  - **`maya-qwen4moe`**: #1718 NVIDIA FITQ prefill + matching AMD HIP FITQ fixes, #1869 FITQ drive-tier prompt-cliff
+    fix (21-31x at 2K-8K, bit-exact), Monitor telemetry (#1581/#1596), #1887 native Apple Metal backend; future-lane
+    hygiene (no lane). `MAYA_Q4_POOL_SPIN_US` / `spec_adapt` opt-ins default off.
+  - **Installer/pack**: `maya.py` +1,538 lines (the new nemochonk engine's setup entries), `setup.py` Intel GPU
+    enumeration only; `tools/vision`, `tools/hip` untouched.
+  - **Lossy-default audit**: no new lossy default on the `maya`/`maya-ds4` serving paths. `DS4_PROMPT_FAST` (opt-in;
+    FP16 Q/O projections, upstream only claims "same answer quality on our 50-text check") stays off;
+    `MAYA_DS4_FLY_WINDOW` stays off; nemochonk's `--kv auto` (q8 past 512K) is not deployed.
+- **Verification (3 production lanes through llama-swap)**:
+  - 7/7 gates on all lanes + GLM `:ablation` (4K `prompt_tokens` 1,146 both DS lanes, 10,579 GLM plain/alias): 6/6
+    gate.py (chat, tool call, `reasoning_effort: none`, primes, fenced code, 420x420 picture) + gate4k.py (3840x2160
+    picture). Cold starts `54.0 / 45.0 / 37.1 s` (DS / abiray / GLM; 1.2.19: `52.0 / 33.1 / 26.8` DS / GLM / abiray).
+  - Live configs match the repo copies (no `differs from the repo copy` line on any lane); GLM vision footprint
+    pinned 4711 MiB; both DS `ds4.txt` already carry the 1140 picture budget (no rewrite line).
+  - Slots kept: DS vanilla 2 / 0.02 GB, abiray 1 / 0.01 GB, GLM 1 / 0.24 GB - same as 1.2.19; no pack rebuild.
+  - Reserves: DS vanilla 1,604/1,596 MiB free-with-loaded on the first start, adaptation kept 96 MiB more, then
+    1,664/1,688 beside the 1,664 reserve (`late` 64/96); abiray same 1,606/1,596 first -> 1,664/1,688 (`late` 64/96,
+    warnings stepped 256/288 -> 384); GLM 1,202/676 MiB beside 1,200/650 (`late` 0/32). No self-check disable, no
+    `glm stall:`, no `glm hc: refused`, no adapter errors in the gate or ladder engine logs.
+- **512K ladder (tune trees, `cache_n` 0)**:
+  - **DS (2 runs x 2 reps/level = 4 reps a level)**:
+    - r1: 40 % pp `1,316.30 / 1,326.20` (mean **1,321.25**), **26.80** tg; 85 % pp `1,216.40 / 1,211.80` (mean
+      **1,214.10**), **27.00** tg.
+    - r2: 40 % pp `1,307.70 / 1,325.90` (mean **1,316.80**), **27.25** tg; 85 % pp `1,205.00 / 1,219.60` (mean
+      **1,212.30**), **27.40** tg.
+    - Pooled: 40 % pp mean **1,319.0** (+0.9 % vs 1.2.19's 1,306.7), tg mean **27.0** (+0.5 %); 85 % pp mean
+      **1,213.2** (+1.9 % vs 1,190.35), tg mean **27.2** (-1.5 %). Answer identity: thinking-off `2665db3a…` both runs
+      (canonical), thinking-on `a68ac5c2…` both runs (canonical; 1.2.19 r1 had the `50e9af4a…` variant). Floors
+      765/556 and 1,060/850 MiB; `MemAvailable` 11.7-13.4 / 12.2-13.2 GiB; swap range as 1.2.19.
+  - **GLM (2 runs x 1 rep; r2 added because r1's 85 % tg dipped)**:
+    - r1: 40 % pp **1,179.40** / tg **17.40** (accept 0.7508), 85 % pp **1,171.80** / tg **17.10** (accept 0.7521).
+    - r2: 40 % pp **1,183.40** / tg **19.00** (accept 0.7763), 85 % pp **1,193.70** / tg **18.30** (accept 0.7510).
+    - Pooled: 40 % pp **1,181.4** (-1.7 % vs 1.2.19's 1,202.30), tg **18.2** (+3.4 %); 85 % pp **1,182.75** (+0.1 %),
+      tg **17.7** (-4.3 %); r1's dip was noise (r2 at 19.00/18.30), within the unchanged engine's run-to-run spread;
+      floors 267/549 and 239/554 MiB, `MemAvailable` 10.1-11.4 / 10.3-11.7 GiB. Answer probe `f8e30bbe…` on both
+      runs - the 1.2.19-recorded arm-independent near-tie variant in the generated `primes()` body (the 1.2.19 knob
+      screen produced it under both configs; the engine sources are unchanged since 1.2.19) - still to watch.
+- **TODO**: the DS 85 % prefill gap entry re-measured (`notes/TODO.md`, 20261221): 1,213.2 vs the 1,260.0 pre-1.1.84
+  point - the gap narrows to ~3.7 % and stays open.
