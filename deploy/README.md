@@ -78,14 +78,20 @@ The host keeps a two-tier swap area; the kernel fills it by priority:
 | Device | Size | Algorithm | Priority | Role |
 | --- | ---: | --- | ---: | --- |
 | `/dev/zram0` | 48 GiB | zstd | 100 | First stop: swapped pages compressed in host RAM |
-| `/mnt/unenc-xfs/swapfile` | 24 GiB | — | −1 | Cold overflow: disk I/O instead of OOM under a host-wide squeeze |
+| `/mnt/unenc-xfs2/swapfile` | 24 GiB | — | −1 | Cold overflow: disk I/O instead of OOM under a host-wide squeeze |
 
 zram's compressed data still costs host RAM (~1.5–2.5:1 for F16-ish KV), so it
 is not free headroom: `zramctl` DATA/COMPR show the live size and the achieved
 ratio, and `swapon --show` / `free -h` show what each area actually holds. The
 zram area is sized by the `/etc/systemd/zram-generator.conf` override (the
 package default in `/usr/lib` is smaller and uses lzo-rle); the swapfile
-persists across reboots via its `/etc/fstab` entry.
+persists across reboots via its `/etc/fstab` entry (`defaults,pri=-1`).
+
+The swapfile sits on its own NVMe (`nvme1n1`, plain xfs mounted at
+`/mnt/unenc-xfs2`), so swap I/O is isolated from the root disk and the
+`unenc-xfs` model disk, and the swap unit is ordered after that mount
+automatically. Create with `fallocate -l 24G`, `chmod 600`, `mkswap`,
+`swapon`; xfs needs no extra flags.
 
 In the serving containers the active conversation's KV is hot — touched every
 decode step — and should stay in RAM; what belongs in swap is the *idle*
