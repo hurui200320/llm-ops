@@ -483,3 +483,27 @@ deployed in `deploy/llama-swap.config.yaml` at commit `4abc2bf`).
   (`maya,maya-ds4,maya-qwen4moe`) so `maya-ds4` is always built and smoke-tested. The `push` input remains.
 - **Measurement**: pending the next workflow run; expected engine build to drop from ~75 min to the time of `maya`
   plus `maya-ds4` plus single-arch `maya-qwen4moe` (and `maya-qwen4moe` binary size to shrink from 442 MB).
+
+# 20261221 `maya-nemochonk` added to the image engines (no lane)
+
+- **Change**: `maya-nemochonk` (NemoChonk, Mistral 5 Nano 95B-A7B Preview, new upstream in 1.2.23) joins `ENGINES`
+  (`maya,maya-ds4,maya-qwen4moe,maya-nemochonk`) so the TODO's Mistral 5 Nano models can be tested; still no lane,
+  same status as `maya-qwen4moe`. No pin moves: the same `v1.2.33` tree, llama.cpp commit, ROCm 7.2.1 base and
+  gfx1100 arch.
+- **No engine-specific cmake flag**: in the full Maya HIP build `cmake/nemochonk.cmake` links `maya_hip_runtime`
+  and compiles its `gpu/*.cu` for `CMAKE_HIP_ARCHITECTURES` (= `gfx1100` here) - unlike `cmake/qwen4moe.cmake`,
+  which ignores it and needs `-DQ4_HIP_ARCHITECTURES`. `compile_engine_hip` passes no nemochonk define either, so
+  the Dockerfile only adds the target to the existing build/copy/stamp loops (no fat-binary trap this time).
+- **Licence**: `src/nemochonk/LICENSE` is the Project Maya Attribution License 1.0 (like qwen4moe; cmake embeds it
+  and fails the build without it): the binary prints the Attribution Notice on `--version`/`--help` and the full
+  text on `--licence`. The repo README's first-section credit now names both engines. The #1864 ROCm 7.2 / clang 21
+  `alignas` HIP fix nemochonk needs is already in v1.2.33.
+- **Vision**: in-engine (`nc_mmproj`/`nc_vision`, the model repo's BF16 mmproj) - `maya-vision` stays GLM-only, no
+  vision-build change. `PY_PACKAGES` gained nothing for nemochonk (setup.py's 1.2.19→1.2.33 diff is Intel GPU
+  enumeration only), so the `.venv` layer is untouched.
+- **Models** (`tools/nemochonk/download.json`,
+  `peasantsmith/NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF` @ `111ec930`): Maya-L 60 GB (MXFP4 lossless, the
+  notes/TODO.md Mistral entry), Maya-M 46 GB (IQ3_S), Maya-S 39 GB (IQ2), plus the 3.3 GB BF16 mmproj and the
+  refusal-direction file (the ablation the TODO wants to try is built in). KV default f16; the engine's `--kv auto`
+  (q8 past 512K) stays undeployed per the lossy-default audit. On 2x24 GiB (both 7900 XTX): Maya-L needs CPU expert
+  offload, Maya-M is borderline, Maya-S fits with KV headroom.

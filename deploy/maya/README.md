@@ -3,7 +3,8 @@
 The Maya image is **our own build** (pushed by the workflow, tag `1.2.33-rocm-gfx1100`), made by
 [`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.33`
 with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`), its **Qwen4-35B-A3B
-engine** (`maya-qwen4moe`) and the **GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
+engine** (`maya-qwen4moe`), its **NemoChonk engine** (`maya-nemochonk`, Mistral 5 Nano 95B-A7B Preview) and the
+**GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
 inside AMD's ROCm `7.2.1` dev container, plus
 the installer's Python environment (`.venv`) and the "already compiled" stamps `maya.py` checks. The host needs only
 the `amdgpu` kernel driver: no ROCm, no compiler. The image is ~30 GB uncompressed (the ROCm SDK is most of it);
@@ -16,8 +17,8 @@ model (or uses files you already have), builds its pack and serves. Historical c
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100` (Maya `v1.2.33`, GLM + DeepSeek + Qwen4 engines,
-`gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
+Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100` (Maya `v1.2.33`, GLM + DeepSeek + Qwen4 +
+NemoChonk engines, `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
 [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
@@ -36,8 +37,9 @@ back to plain hipBLAS otherwise (the engine log says which).
 
 Licences and credit: the deployment runs three upstream engines — [llama.cpp](https://github.com/ggml-org/llama.cpp)
 (MIT), [Strata](https://github.com/Niko1221/Strata) and [Project Maya](https://github.com/mw00/project-maya) (MIT;
-its `maya-qwen4moe` engine ships under the Project Maya Attribution License 1.0, credited in the repo README's first
-section and printed by `maya-qwen4moe --version`). Upstream marks Qwen4's GPU path as preview: its answers can differ
+its `maya-qwen4moe` and `maya-nemochonk` engines ship under the Project Maya Attribution License 1.0, credited in the
+repo README's first section and printed by `maya-qwen4moe --version` / `maya-nemochonk --version`). Upstream marks
+Qwen4's GPU path as preview: its answers can differ
 slightly from the CPU's, and its GPU default is an 8-bit KV cache — a future Qwen4 lane must verify that against the
 repo's no-lossy-optimization rule before production use.
 
@@ -393,7 +395,7 @@ docker build -f deploy/maya/Dockerfile \
   --build-arg ROCM_VERSION=7.2.1 \
   --build-arg LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d \
   --build-arg HIP_ARCH=gfx1100 \
-  --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe \
+  --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe,maya-nemochonk \
   --build-arg MAYA_REV=v1.2.33 \
   --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -t llm-ops-maya:local .

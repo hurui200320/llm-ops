@@ -1,4 +1,5 @@
-# Project Maya (GLM-5.3-Flash + DeepSeek-V4.1-Flash + Qwen4-35B-A3B) on RX 7900 XT / XTX (gfx1100), HIP / ROCm.
+# Project Maya (GLM-5.3-Flash + DeepSeek-V4.1-Flash + Qwen4-35B-A3B + NemoChonk/Mistral 5 Nano) on RX 7900 XT / XTX
+# (gfx1100), HIP / ROCm.
 #
 # Upstream (mw00/project-maya) ships no Docker image: the installer (maya.py) compiles the engines on the user's
 # machine and downloads the models at first start.  This builds the engines the way that installer does
@@ -16,10 +17,11 @@
 # (deploy/maya/stamps.py), so the installer reuses these engines on first start instead of compiling again.
 # The image is built by .github/workflows/maya-image.yml; run recipes and pins: deploy/maya/README.md.
 #
-# maya-qwen4moe carries the Project Maya Attribution License 1.0 (the rest of Maya is MIT); shipping it publicly
-# asks for a prominent Project Maya credit - given in the repo README's first section and printed by
-# `maya-qwen4moe --version`. Upstream marks Qwen4's GPU path preview: its answers can differ slightly from the
-# CPU's, and the GPU default is an 8-bit KV cache.
+# maya-qwen4moe and maya-nemochonk carry the Project Maya Attribution License 1.0 (the rest of Maya is MIT);
+# shipping them publicly asks for a prominent Project Maya credit - given in the repo README's first section and
+# printed by `maya-qwen4moe --version` / `maya-nemochonk --version` (the full text: `--licence`). Upstream marks
+# Qwen4's GPU path preview: its answers can differ slightly from the CPU's, and the GPU default is an 8-bit KV cache.
+# NemoChonk's vision runs in-engine (its own BF16 mmproj from the model repo): maya-vision stays GLM-only.
 
 ARG UBUNTU_VERSION=24.04
 ARG ROCM_VERSION=7.2.1
@@ -31,7 +33,7 @@ FROM ${BASE_IMAGE} AS build
 
 ARG LLAMA_COMMIT
 ARG HIP_ARCH=gfx1100
-ARG ENGINES=maya,maya-ds4,maya-qwen4moe
+ARG ENGINES=maya,maya-ds4,maya-qwen4moe,maya-nemochonk
 ARG MAYA_COMMIT=unknown
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -65,10 +67,12 @@ shutil.move(str(next(pathlib.Path('_unpack').iterdir())), 'llama.cpp')"; \
     test -f llama.cpp/ggml/CMakeLists.txt; \
     test -d llama.cpp/gguf-py
 
-# The GLM engine, DeepSeek's and Qwen4-35B-A3B's: compile_engine_hip's configure line (maya.py, Linux branch) with
-# gfx1100 only. Q4_HIP_ARCHITECTURES is passed explicitly as maya.py does: cmake/qwen4moe.cmake ignores
+# The GLM engine, DeepSeek's, Qwen4-35B-A3B's and NemoChonk's: compile_engine_hip's configure line (maya.py, Linux
+# branch) with gfx1100 only. Q4_HIP_ARCHITECTURES is passed explicitly as maya.py does: cmake/qwen4moe.cmake ignores
 # CMAKE_HIP_ARCHITECTURES once the top-level build has enabled HIP, and its default list would compile the GPU kernels
 # for every supported AMD target (13 architectures, about an hour of extra compile and a 442 MB fat binary).
+# maya-nemochonk needs no engine-specific define: in the full Maya HIP build cmake/nemochonk.cmake links
+# maya_hip_runtime and compiles its kernels for CMAKE_HIP_ARCHITECTURES, as the installer does.
 # Jobs as maya.py sizes them for HIP builds (half the cores, at most 4: each clang takes 2-4 GB).
 # MAYA_PORTABLE=ON: the image must run on every host maya accepts (maya.py's check_pc floor is AVX2), so ggml
 # must not inherit the build host's ISA: maya's CMakeLists forces GGML_NATIVE per platform and MAYA_PORTABLE

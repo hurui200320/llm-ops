@@ -1,7 +1,8 @@
 name: maya-image
 
 # Builds the Project Maya image for the llm-ops lanes and pushes it to GHCR: Maya's GLM-5.3-Flash engine,
-# DeepSeek-V4.1-Flash engine (maya-ds4) and Qwen4-35B-A3B engine (maya-qwen4moe), compiled for gfx1100
+# DeepSeek-V4.1-Flash engine (maya-ds4), Qwen4-35B-A3B engine (maya-qwen4moe) and the NemoChonk engine
+# (maya-nemochonk, Mistral 5 Nano 95B-A7B Preview), compiled for gfx1100
 # (RX 7900 XT / XTX) the way maya.py's installer compiles them (compile_engine_hip / compile_vision: the same
 # cmake flags, the same llama.cpp commit), plus the GPU vision encoder, on AMD's ROCm 7.2.1 dev container -
 # llama.cpp's .devops/rocm.Dockerfile pattern.
@@ -41,8 +42,8 @@ env:
   BASE_IMAGE: docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete
   # The one GPU family this image is compiled for (RX 7900 XT / XTX, Navi 31).
   HIP_ARCH: gfx1100
-  # All three engines are always built (maya-ds4 is required by the deployed lanes).
-  ENGINES: maya,maya-ds4,maya-qwen4moe
+  # All four engines are always built (maya-ds4 is required by the deployed lanes).
+  ENGINES: maya,maya-ds4,maya-qwen4moe,maya-nemochonk
   # The hipBLASLt version the shipped gfx1100 GLM tuning table is for (7.2.1's hipBLASLt 1.2.2).
   HIPBLASLT_TABLE_VERSION: "100202"
 
@@ -147,6 +148,8 @@ jobs:
           echo "maya-ds4 --version: OK"
           docker run --rm --entrypoint /opt/maya/build-hip/maya-qwen4moe "$IMAGE:$IMAGE_TAG" --version
           echo "maya-qwen4moe --version: OK (prints the Project Maya attribution notice)"
+          docker run --rm --entrypoint /opt/maya/build-hip/maya-nemochonk "$IMAGE:$IMAGE_TAG" --version
+          echo "maya-nemochonk --version: OK (prints the Project Maya attribution notice)"
           set +e
           out="$(docker run --rm --entrypoint /opt/maya/build-vision/bin/maya-vision "$IMAGE:$IMAGE_TAG" 2>&1)"
           rc=$?
@@ -164,7 +167,7 @@ jobs:
           docker run --rm --entrypoint /bin/sh "$IMAGE:$IMAGE_TAG" -c '
             set -eu
             missing=0
-            for b in /opt/maya/build-hip/maya /opt/maya/build-hip/maya-ds4 /opt/maya/build-hip/maya-qwen4moe /opt/maya/build-vision/bin/maya-vision; do
+            for b in /opt/maya/build-hip/maya /opt/maya/build-hip/maya-ds4 /opt/maya/build-hip/maya-qwen4moe /opt/maya/build-hip/maya-nemochonk /opt/maya/build-vision/bin/maya-vision; do
               [ -e "$b" ] || continue
               if ldd "$b" | grep "not found"; then missing=1; fi
               echo "ldd $(basename "$b"): ok"
@@ -189,7 +192,7 @@ jobs:
             echo "### Maya image"
             echo ""
             echo "- image: \`${IMAGE}:${IMAGE_TAG:-?}\` (Maya \`${MAYA_REF}\` ${MAYA_COMMIT:-?}, pushed: ${{ inputs.push }})"
-            echo "- engines: \`maya (GLM-5.3-Flash) + maya-ds4 (DeepSeek-V4.1-Flash) + maya-qwen4moe (Qwen4-35B-A3B)\` + \`maya-vision\`, arch \`${HIP_ARCH}\`"
+            echo "- engines: \`maya (GLM-5.3-Flash) + maya-ds4 (DeepSeek-V4.1-Flash) + maya-qwen4moe (Qwen4-35B-A3B) + maya-nemochonk (Mistral 5 Nano)\` + \`maya-vision\`, arch \`${HIP_ARCH}\`"
             echo "- base: \`${BASE_IMAGE}\` ${BASE_DIGEST:-?}"
             echo "- llama.cpp: \`${LLAMA_COMMIT}\`; tuned table: \`tools/hip/${HIP_ARCH}-glm-hipblaslt-${HIPBLASLT_TABLE_VERSION}.txt\`"
             out="$(docker run --rm --entrypoint /bin/sh "$IMAGE:$IMAGE_TAG" -c \
