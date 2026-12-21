@@ -19,9 +19,10 @@ also needs `API_KEY` (or `STRATA_KEY`); the tool-calling, reasoning and
 agentic runners pass it through. llama-swap itself runs with `apiKeys: []`
 (its Strata lane is keyless on a loopback-published bridge port), so the swap lanes need no key.
 
-Decision models such as OpenJev use `/v1/systemone`, not chat completions.
-Use the [System One latency test](#system-one-decision-latency) below rather
-than the generation, reasoning, or tool-calling pipeline for those models.
+Decision models use `/v1/systemone`, not chat completions. No decision-model
+lane is currently deployed; when one is, use the
+[System One latency test](#system-one-decision-latency) below for it rather
+than the generation, reasoning, or tool-calling pipeline.
 
 ## Pipeline per model
 
@@ -136,22 +137,22 @@ demand; reserve an exclusive runner window yourself.
 ```bash
 # Baseline: 50 sequential requests for each of approximately 1K and 4K tokens.
 python3 bench/systemone-latency/run_latency.py \
-  --model openjev-q80-vision --label tensor-ub1024
+  --model <decision-model> --label tensor-ub1024
 
 # Run on the runner itself to avoid LAN latency. Deploy the candidate first.
 python3 bench/systemone-latency/run_latency.py \
-  --base-url http://127.0.0.1:8080 --model openjev-q80-vision \
+  --base-url http://127.0.0.1:8080 --model <decision-model> \
   --label layer-ub2048 --reps 200 --warmup 10
 
 # Add one-image workloads alongside text-only workloads, at both text sizes.
 python3 bench/systemone-latency/run_latency.py \
-  --model openjev-q80-vision --label tensor-ub1024 \
+  --model <decision-model> --label tensor-ub1024 \
   --image /path/to/synthetic-screenshot.png
 
 # Direct llama-server: metadata and metrics are at the root, not /upstream/model.
 python3 bench/systemone-latency/run_latency.py \
   --base-url http://127.0.0.1:10004 --probe-prefix '' \
-  --model openjev-q80-vision --label direct-tensor-ub1024
+  --model <decision-model> --label direct-tensor-ub1024
 ```
 
 **Workloads and timing:**
@@ -226,7 +227,7 @@ guardrails. Fifty samples are a quick screen, not precise tail estimation; confi
 the top two and baseline with at least 200 samples per workload and a changed
 candidate order. Do not compare cached and fresh modes as equivalent, pool
 different workload percentiles, or interpret sequential latency as concurrent
-throughput. Record aggregate findings in `notes/openjev/note.md`; keep raw data
+throughput. Record aggregate findings in the model's notes file; keep raw data
 in the gitignored results tree. Use public-safe synthetic screenshots and labels.
 
 ### 2. Tool calling (tool-eval-bench)

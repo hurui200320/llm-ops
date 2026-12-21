@@ -25,5 +25,7 @@
   + Or maybe build our own version if we can replicate ISTA DASLab's official setup (especially the corpus)
 + Mistral 5 Nano? Maya-L is the original MXFP4 release. No need to wait ISTA DASLab. But need to find abliterations, or testing the ablation.
   + This model has a max 1540px image size limit from the model config json. Project maya supports this. This means the model can never read native 4k images. And small text like manga conversation might not be as good as qwen3.8 fn. So this won't replace Qwen3.8 FN and Qwen4 Flash.
+  + Worth testing based on reddit user feedback. Won't be a vision beast but other part should be pretty good.
   + Model card said it support FP8 kv cache, but project maya use f16 as default.
-+ Remove `openjev-q80-vision`?
+  + Has ablation support but might need heretic, see https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored then find a way to pack into maya-L format. Should first test if ablation is good enough. Bad if: 在长思考时拒绝，或者在回答前半段“假装答应但给不出实质内容”
+  + Alternative: https://huggingface.co/OBLITERATUS/NemoChonk-Nano-95B-A7B-OBLITERATED-GGUF, need to see if maya loads

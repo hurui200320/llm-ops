@@ -89,3 +89,62 @@ That is 7.8% and 3.9% faster at p50 than the b11374 baseline. A cold start
 through llama-swap took about 12 s. The synbad gate does not apply to this
 model: the server answers `501 This model is a decision model without text
 generation, use /v1/systemone`.
+
+# 20261222 Sunsetting the OpenJev lane
+
+`openjev-q80-vision` is retired. It saw little use since its deployment, and the
+runner's disk is tight. The model files are already gone from the runner:
+`/mnt/unenc-xfs/models` (mounted as `/models`) has no `openjev` tree as of this
+entry, so nothing needs deleting there.
+
+Removed with the lane: the llama-swap entry, the
+`templates/openjev/chat-template.jinja` fetch entry in
+`templates/fetch-templates.sh` and the template file itself, the
+`deploy/README.md` cache-budget row, and the `bench/README.md` System One
+example commands (now a `<decision-model>` placeholder). The `notes/TODO.md`
+item is closed. Historical mentions in `notes/bench.md`, `notes/llamacpp.md`,
+`notes/qwen3.8/27B.md` and `notes/rccl.md` stay, and
+`bench/systemone-latency/run_latency.py` remains for a future decision model.
+The lane config is recorded below for a mechanical restore:
+
+```yaml
+  # OpenJev, based on Qwen3.8 27B
+  # the base model supports 256k context, but the fine tune model
+  # is only validated for up to 16k. Longer context may not work.
+  # The unified kv pool is 128k, so we can have more VRAM for pp
+  # for slower latency.
+  # Note about sampling parameters: read from GGUF.
+  #   For example: qwen35.decision.temperature.*
+  "openjev-q80-vision":
+    name: "OpenJev Q8_0 vision"
+    description: "128k context, 16K per slot, vision on GPU"
+    cmd: |
+      ${docker-server-rocm}
+        --cache-ram 0
+        --ctx-checkpoints 0
+        --no-cache-idle-slots
+        --model                 /models/openjev/ggml-gguf/OpenJev-Q8_0.gguf
+        --mmproj                /models/openjev/ggml-gguf/mmproj-OpenJev-BF16.gguf
+        --chat-template-file /templates/openjev/chat-template.jinja
+        --jinja
+        -b 2048 -ub 256
+        --image-min-tokens 1024 --image-max-tokens 8192
+        -ngl 99
+        --main-gpu 0 --split-mode layer --tensor-split 32,33
+        --ctx-size 131072
+        --parallel 8
+        --load-mode dio
+        --no-kv-unified
+        --flash-attn on
+    cmdStop: docker stop ${MODEL_ID}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    concurrencyLimit: 16
+    timeouts:
+      connect: 30
+      keepalive: 30
+      # pp may take a long time so we don't set a timeout here
+      responseHeader: 0
+      tlsHandshake: 10
+      idleConn: 90
+```

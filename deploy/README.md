@@ -51,11 +51,8 @@ docker build \
 | --- | ---: | ---: | ---: | ---: |
 | Gemma 4 26B | 262144 | 2 | 20 | 26624 MiB |
 | Gemma 4 31B QAT | 262144 | 1 | 16 | 26624 MiB |
-| OpenJev | 16384 | 8 | 0 | 0 MiB |
 
-OpenJev disables eager idle-slot RAM copies (`--no-cache-idle-slots`); its private
-slots still retain prefixes in VRAM, but saved-prompt caching is off
-(`--cache-ram 0`). The llama.cpp Gemma lanes run with one 26624 MiB (26 GiB)
+The llama.cpp Gemma lanes run with one 26624 MiB (26 GiB)
 saved-prompt budget inside each 32 GiB container, leaving about 6 GiB for
 checkpoints, load staging and process overhead. The budget is an LRU ceiling, not
 an allocation: states above it are rejected (logged as "exceeds cache size

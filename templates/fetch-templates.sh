@@ -20,7 +20,6 @@ entries=(
     "gemma-4/26B-chat-template.jinja|https://huggingface.co/google/gemma-4-26B-A4B-it/resolve/main/chat_template.jinja"
     "gemma-4/31B-chat-template.jinja|https://huggingface.co/google/gemma-4-31B-it/resolve/main/chat_template.jinja"
     "qwen3.8/Flash-Next-chat-template.jinja|https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/chat_template.jinja"
-    "openjev/chat-template.jinja|https://huggingface.co/openjev/openjev/resolve/main/chat_template.jinja"
     "glm-5.3-flash/chat-template.jinja|https://huggingface.co/zai-org/GLM-5.3-Flash/resolve/main/chat_template.jinja"
     # Qwen4 has no root-level chat_template.jinja: the compatibility copy sits under tokenizer-compat/.
     "qwen4/35B-A3B-chat-template.jinja|https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/main/tokenizer-compat/chat_template.jinja"
