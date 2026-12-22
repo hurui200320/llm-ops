@@ -105,6 +105,11 @@ entrypoint builds whatever is missing into the writable data tree and then serve
 
 Without `PACK_BUILD=1` a missing pack or tower stops the start with the fix instead of the engine's load error.
 
+The NemoChonk lane has no pack and no vision-tower build: its one-time setup extracts the tokenizer from shard 1,
+verifies the mmproj against the image's pinned manifest, downloads the refusal direction and writes the config
+(the SETUP pattern below; see "The NemoChonk lane"). The entrypoint does not self-provision those files - if
+`/data/maya-nemochonk/` is deleted, re-run that setup container once.
+
 The SETUP path below is for **Maya-managed quants** (a Maya quant id in `MODEL` — GLM Maya-S and friends, downloaded
 or given via `--gguf-dir`); the DeepSeek-style lanes above never use it (their config comes from `CONFIG_SRC` and
 their pack from `PACK_BUILD`):
@@ -192,6 +197,19 @@ GLM lane (maya)
   vision/                                mmproj + vocab GGUF, downloaded by the setup (maya-vision encodes)
   config/maya-<quant>-hip.json           the lane's installed config, copied from CONFIG_SRC at every start
                                          (newest wins; one lane per folder)
+
+NemoChonk lane (maya-nemochonk) - no pack: the engine reads the GGUF shards in place
+/data/                                   one tree per model
+  NemoChonk-…-0000X-of-00002.gguf        READ-ONLY per-file binds; --model <shard 1>, shard 2 is opened beside it
+                                         (Docker's 0-byte root-owned placeholders, as in the GLM lane)
+  vision/mmproj-NemoChonk-…-BF16.gguf    READ-ONLY bind; the path must stay the manifest's vision.folder name,
+                                         which is what lets the setup verify the local file instead of
+                                         re-downloading the 3.34 GB
+  maya-nemochonk/tokenizer/              Tekken tokenizer + Mistral v15 chat template, extracted from shard 1
+  maya-nemochonk/nc-eprof.bin            the engine's expert-profile warm-up across runs (MAYA_NC_PROFILE)
+  maya-nemochonk/slots.ncslots           session parking file, written at QUIT (MAYA_NC_SLOT_FILE, 16 GiB cap)
+  refusal-directions/NemoChonk-…-refusal-direction.gguf   the ablation direction (12.9 KB)
+  config/maya-nemochonk-mxfp4-hip.json   the lane's installed config, copied from CONFIG_SRC at every start
 ```
 
 Per-start settings (context, expert cache…) live in the config; the dashboard edits it. Logs go to
@@ -200,8 +218,8 @@ Per-start settings (context, expert cache…) live in the config; the dashboard 
 ### Configs from the repo (lanes)
 
 `deploy/maya/configs/` holds version-controlled configs for lanes, **one subfolder per lane** named after the
-llama-swap model id (`dsv41f1017-iq2xxs/`, `dsv41f1017-iq2xxs-abiray/`, `glm53f-iq2s/`), each holding one
-`maya-*-hip.json`
+llama-swap model id (`dsv41f1017-iq2xxs/`, `dsv41f1017-iq2xxs-abiray/`, `glm53f-iq2s/`, `nemochonk-nano-mxfp4/`),
+each holding one `maya-*-hip.json`
 so the entrypoint's glob finds it. Each lane mounts **its own** folder read-only and points `CONFIG_SRC` at it (the
 llama-swap macro mounts none): the entrypoint serves the newest copied JSON, so a shared folder would let one
 lane's config take over the other on its next restart. The entrypoint copies the JSON into `/data/config` at
@@ -216,6 +234,12 @@ DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_
 MAYA_DS4_SLOT_KEEP=1 MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ
 (rationale, tuning arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203/20261206, the abiray
 lane: 20261112).
+
+The NemoChonk lane's config is `configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`: the 1.2.35 setup's own
+config (`maya.py --setup --backend hip --yes --no-start --model nemochonk-maya-l --model-dir /data --models-dir
+/data --gpus 0,1 --context 524288 --kv f16`) ported with `--ram-gb 32` and an env block (below). The `-hip` suffix
+is ours: maya.py writes this family's config as `maya-nemochonk-maya-l.json` with no backend suffix, while the
+entrypoint's glob needs `maya-*-hip.json`.
 
 The engine knobs on that lane, in one line each (they exist only as engine environment, not config keys):
 
@@ -319,6 +343,42 @@ purpose: moving layers
 to the monitor card buys up to +11.6 % pp but costs 6-13 % tg (the pipelined decode costs the slower
 part), and tg is this lane's weak axis.
 
+### The NemoChonk lane (NemoChonk Nano 95B-A7B, Maya-L)
+
+One NemoChonk lane, the lossless Maya-L MXFP4 repack (MXFP4 routed experts + BF16 dense, inline MTP) of
+NemoChonk-Nano-95B-A7B-Preview (Mistral 5 Nano): `configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`
+(llama-swap `nemochonk-nano-mxfp4`), on the `maya-nemochonk` engine. There is no pack and no `maya-vision`: the
+engine reads the two GGUF shards in place (`--model <shard 1>`) and runs the BF16 mmproj itself (`nc_vision`, on
+demand on GPU 0, 0 MiB resident between pictures). The one-time setup (2026-12-22, the SETUP pattern above)
+extracted the tokenizer from shard 1, verified the mmproj against the image's `tools/nemochonk/download.json`
+pins, downloaded the pinned refusal direction to `/data/refusal-directions/` and wrote the config this file is
+ported from. The shards and mmproj live on `/mnt/unenc-xfs2/models/maya/nemochonk-nano-maya-l/` (`/mnt/unenc-xfs`
+is 90% full; all four files sha256-verified) and are bind-mounted read-only: the shards at `/data/<name>` and the
+mmproj at `/data/vision/<name>`. The mmproj's container path is load-bearing: it is the manifest's
+`vision.folder`, and it is what makes the setup verify the local file instead of re-downloading the 3.34 GB.
+
+| Setting | Why |
+| --- | --- |
+| `--max-context 524288` | 512k context (a supported setup context; the model's trained context is 1M) |
+| `--kv f16` | **F16 KV pinned explicitly** (the no-lossy-optimization rule). The engine default is already F16, and its `--kv auto` stays F16 to 512K and switches to Q8 only past it; the explicit pin keeps that independent of the default. Engine log at load: `context 524288, kv f16 (f16) 5.62 GiB at the full context` |
+| `--gpus 0,1`, `--reserve-gb 3.0` | both cards, layer split, with the setup's computed per-card reserve (`max(2.0, hip_reserve_mib/1024)`, 3072 MiB for discrete AMD). Maya-L is 60 GB of weights on 2x24 GiB: 7935 experts live in VRAM and 6401 in the host RAM tier, 0 on SSD (all 14336 resident) |
+| `--ram-gb 32` | host RAM expert tier budget (KV RAM is subtracted from it). The setup leaves `--ram-gb auto` on discrete AMD, which sizes the tier from `MemAvailable` (~43 GB on this 62 GB host); explicit 32 keeps host headroom for the desktop. `MAYA_NC_MMAP_EXPERTS=1` (zero-copy OS-cached residency, 0 RAM experts) is the alternative arm if RAM pressure returns ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261222) |
+| `--drafting auto` | built-in MTP drafter (the setup default on multi-GPU HIP) |
+| `--mmproj /data/vision/…` | vision enabled, in-engine (`nc_vision`); no `maya-vision`, no `VISION_FOOTPRINT_MB`. The tower caps pictures at **1540 px** (`max_image_size` baked into the mmproj: patch 14 x merge 2 = 28 px/token; a 3840x2160 picture is resized to 1540x868, 1705 vision rows / 1766 prompt tokens). The engine has no flag to raise it, so there is no vision budget knob; the GLM-lane `vision.max_tokens` and the DeepSeek `DS4_VISION_TOKENS` do not apply |
+| `--ablate … --ablate-default off` | refusal direction loaded off by default; the `:ablation` alias turns it on per request (below) |
+| `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer |
+| `MAYA_NC_SLOT_KEEP=1`, `MAYA_NC_SLOT_FILE=/data/maya-nemochonk/slots.ncslots`, `MAYA_NC_SLOT_FILE_MIB=16384`, `MAYA_NC_SLOT_MIB=8192` | session parking: switched-out conversations park in RAM (8 GiB cap; one full 512k f16 slot is ~6 GB) and persist at QUIT to the lane tree's `.ncslots` file (16 GiB cap) |
+
+Bring-up and verification (2026-12-22, stock 1.2.35): the 1.2.33 image could not load the RAM tier in reasonable
+time (mmap page-fault reads, 10-20 min cold; the 1.2.33 attempt history is in
+[notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md)); 1.2.35's O_DIRECT chunked
+uploads fix it: **ready in 21.02 s** on the runner, `[experts: 7935 VRAM, 6401 RAM (CPU 16T/1N avxvnni-i8), 0 SSD]`,
+host used ~30 GB with swap flat. Through llama-swap: 6/6 `gate.py` plus the 4K `gate4k.py` pass (4K picture 1766
+prompt tokens, resize logged as 3840x2160 -> 1540x868), `/health` reports `max_context` 524288, `images` true,
+`ablate` available with default false; a `:ablation` request resets its conversation cache as designed; a clean
+llama-swap stop wrote `slots.ncslots` (127 MB) and `nc-eprof.bin` and the lane reloaded healthy in ~20 s. Speed is
+not tuned in this deployment (no ladder).
+
 Because that copy resets whatever changed the live config — dashboard edits, and maya.py's own rewrites after an
 upstream bump (schema migrations) — the entrypoint first **summarizes the difference** in the log, e.g.
 
@@ -337,8 +397,11 @@ the named changes into `deploy/maya/configs/<lane>/maya-<quant>-hip.json`, commi
 ## Refusal ablation (`:ablation` alias)
 
 Maya 1.1.60 can project a refusal direction out of every residual write for the requests that ask (upstream
-`docs/SETTINGS.md`, "Refusal ablation per request"). The GLM lane loads its model's direction file at start and
-leaves it off; a request turns it on per call, with no restart. The DeepSeek lane carries none since 2026-11-12:
+`docs/SETTINGS.md`, "Refusal ablation per request"). The GLM and NemoChonk lanes load their model's direction
+file at start and leave it off; a request turns it on per call, with no restart. The NemoChonk direction ships in
+the same repo as its shards (`peasantsmith/NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF`, pinned in the image's
+`tools/nemochonk/download.json`; stored on the Hub as `.bin`, saved locally as `.gguf`; layer 25, scale 1.75,
+fitted on Maya-L, shared across L/M/S). The DeepSeek lane carries none since 2026-11-12:
 the direction is fitted on thinking-off prompts and does not hold under this deployment's reasoning workload
 (upstream's own measurement, `docs/SETTINGS.md`: thinking "high", scale 1 refused 92/120 held-out harmful
 prompts and 1.375 refused 12 at ~2.6x the thinking length, 76 s -> 130 s a request; a direction refitted on
@@ -359,9 +422,11 @@ method and the when-to-use-what: notes/uncensored.md):
 | Lane | Direction file (in the lane tree's `refusal-directions/`, = `/data/refusal-directions/` in-container) | sha256 (head) |
 | --- | --- | --- |
 | `glm53f-iq2s` | `GLM-5.3-Flash-refusal-direction.gguf` (16,928 B; layer 31, dim 4096, scale 1.0) | `ecf89232…` |
+| `nemochonk-nano-mxfp4` | `NemoChonk-Nano-95B-A7B-Preview-refusal-direction.gguf` (12,864 B; layer 25, scale 1.75, fitted on Maya-L) | `502dd874…` |
 
-The file is a control-vector GGUF from the shards' own repo (`peasantsmith/GLM-5.3-Flash-Maya-GGUF`, fitted on
-Maya-S24; the lane packs Maya-M), so it is native to these shards. The DeepSeek direction this lane family used
+The GLM file is a control-vector GGUF from the shards' own repo (`peasantsmith/GLM-5.3-Flash-Maya-GGUF`, fitted on
+Maya-S24; the lane packs Maya-M), so it is native to these shards; the NemoChonk one is likewise from its shards'
+repo and fitted on this lane's own quant. The DeepSeek direction this lane family used
 until 2026-11-12 (`peasantsmith/DeepSeek-V4.1-Flash-1017-Maya-GGUF`, fitted on Maya-S while the lane packs
 ISTA-DASLab IQ2_XXS - same base model and hidden size) transferred: `tools/ablate_fit.py eval` (2026-11-12,
 production lane, think off) measured refusals on 104 held-out harmful prompts **99.0 % -> 3.8 %**, harmless

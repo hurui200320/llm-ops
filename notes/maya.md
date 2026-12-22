@@ -609,3 +609,33 @@ commit `4a6d522`).
 - **Follow-up**: upstream `DS4_ATTN_W_CACHE` (default on in 1.2.35) selects a slow rocBLAS dense GEMM path on
   gfx1100; candidate issue report to `mw00/project-maya`. Revisit the pin when upstream fixes or gates the cache
   for small TP groups.
+
+# 20261222 NemoChonk Nano lane bring-up (Maya 1.2.35)
+
+- **Deployment**: new lane `nemochonk-nano-mxfp4` (NemoChonk-Nano-95B-A7B-Preview Maya-L MXFP4, the lossless
+  quant) on the stock 1.2.35 image. Shards and mmproj live at `/mnt/unenc-xfs2/models/maya/nemochonk-nano-maya-l/`
+  (the model disk `/mnt/unenc-xfs` is 90% full; all four files sha256-verified against the image's
+  `tools/nemochonk/download.json` @ `111ec930…`), lane tree `/mnt/unenc-xfs/maya/nemochonk-nano-mxfp4`
+  re-provisioned clean by the 1.2.35 setup (2026-12-22; the stale 1.2.33 data tree and `maya-nc-setup` container
+  removed), config `deploy/maya/configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json` (`--max-context 524288
+  --kv f16 --gpus 0,1 --reserve-gb 3.0 --ram-gb 32 --drafting auto --mmproj … --ablate … --ablate-default off`,
+  env `MAYA_NC_PROFILE`, `MAYA_NC_SLOT_*`), llama-swap entry with the `:ablation` filter. Full record:
+  [notes/nemochonk/nano-95b-preview.md](nemochonk/nano-95b-preview.md).
+- **Load-speed finding**: the 1.2.33 attempt never became healthy in 600 s (RAM-tier anon copies swapped into zram
+  under `vm.swappiness` 60/30; with swappiness 0 the cold load still crawled through mmap page-fault reads at
+  ~50-110 MB/s, 10-20 min; the `MAYA_NC_MMAP_EXPERTS=1` arm loaded warm in ~7 s but failed the 4K gate and decoded
+  at a few tok/s). 1.2.35's backend replaced that path with O_DIRECT chunked uploads (`upload_h2d_chunked`/
+  `tiers::DirectFile`): `[experts: 7935 VRAM, 6401 RAM (CPU 16T/1N avxvnni-i8), 0 SSD]; ready in 21.02 s`, host
+  30 GB used / swap flat, VRAM 23.54 + 23.70 GB.
+- **Vision**: in-engine `nc_vision` over the BF16 mmproj (no `maya-vision`, no `VISION_FOOTPRINT_MB`); the mmproj
+  caps pictures at 1540 px (`max_image_size`; patch 14 x merge 2 = 28 px/token), and the engine has no flag to
+  raise it - no budget knob applies (GLM `vision.max_tokens` / DeepSeek `DS4_VISION_TOKENS` are N/A). 3840x2160 ->
+  1540x868, 1705 rows, 1766 prompt_tokens.
+- **Verification (through llama-swap)**: 6/6 `gate.py` + `gate4k.py` pass (4K resize logged, answer correct);
+  first load 25 s trigger-to-response; `/health` `max_context` 524288, `images` true, `ablate` available/default
+  false; `:ablation` alias resets the conversation cache as designed; clean stop wrote `slots.ncslots` (127 MB) +
+  `nc-eprof.bin` and the next start read the parked conversation back (ready 21.31 s). No speed ladder (speed is
+  not a goal). Open: ablation quality eval (notes/TODO.md), OBLITERATED set staged for a possible uncensored lane.
+- **Leftovers cleaned**: exited `maya-nc-setup` container, stale 1.2.33 lane-tree state (config/answers,
+  token-savings, old eprof/config), temporary test scripts; the older `q4-setup-*` containers from the deferred
+  Qwen4 attempt were left untouched.
