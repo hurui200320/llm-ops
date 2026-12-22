@@ -23,6 +23,7 @@
   "reasoning_effort": "high",
   "env": {
     "DS4_INDEX_TC": "1",
+    "DS4_ATTN_W_CACHE": "0",
     "DS4_CHUNK_GFX11": "16384",
     "DS4_RING_MB": "128",
     "DS4_HC_STREAM": "1",

@@ -1,7 +1,7 @@
 # Maya (AMD / HIP) deployment
 
-The Maya image is **our own build** (pushed by the workflow, tag `1.2.33-rocm-gfx1100`), made by
-[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.33`
+The Maya image is **our own build** (pushed by the workflow, tag `1.2.35-rocm-gfx1100`), made by
+[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.35`
 with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`), its **Qwen4-35B-A3B
 engine** (`maya-qwen4moe`), its **NemoChonk engine** (`maya-nemochonk`, Mistral 5 Nano 95B-A7B Preview) and the
 **GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
@@ -17,13 +17,13 @@ model (or uses files you already have), builds its pack and serves. Historical c
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100` (Maya `v1.2.33`, GLM + DeepSeek + Qwen4 +
+Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100` (Maya `v1.2.35`, GLM + DeepSeek + Qwen4 +
 NemoChonk engines, `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
 [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
 | --- | --- |
-| Maya source | `mw00/project-maya` tag `v1.2.33` |
+| Maya source | `mw00/project-maya` tag `v1.2.35` |
 | llama.cpp | commit `3cf03257f219afbe7334045ff7c6a06ac68c627d` (maya's `setup.py` pin; gated by the workflow) |
 | Base image (build + runtime) | `docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete` |
 | GPU arch | `gfx1100` only |
@@ -61,10 +61,10 @@ docker run -d --name maya --init --restart unless-stopped \
   -v /mnt/unenc-xfs/models/maya/<shard folder>:/data/model:ro \
   -e PACK_BUILD=1 \
   -e PORT=8080 -e GPU=0 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100
+  ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
 ```
 
-`1.2.33-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
+`1.2.35-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
 
 - One **data tree per model** (the strata pattern): `/mnt/unenc-xfs/maya/<model name>` holds everything the lane
   derives — the pack, the vision tower, the installed configs (`/data/config/`) — so lanes never share state. The
@@ -119,7 +119,7 @@ docker run -d --name maya-setup --init --rm \
   --ulimit memlock=-1:-1 --shm-size 2g \
   -v /mnt/unenc-xfs/maya/<model name>:/data \
   -e GPU=0 -e CONTEXT=262144 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100 \
+  ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100 \
   --setup --backend hip --yes --no-start \
   --model glm-maya-s --gguf-dir /data/models/GLM-5.3-Flash-Maya-S \
   --host 0.0.0.0 --port 8080
@@ -140,7 +140,7 @@ docker logs -f maya-setup    # wait for the setup to finish, then it exits
 ### Serve
 
 ```sh
-docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.33-rocm-gfx1100
+docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
 ```
 
 With no arguments the entrypoint serves the newest `/data/config/maya-*-hip.json` (`--backend hip --config … --host
@@ -211,7 +211,7 @@ and dashboard edits last until the next lane restart. Never mount a repo config 
 DeepSeek lanes' configs are `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.json` (the vanilla ISTA-DASLab
 quant) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json` (Abiray's uncensored re-quant of the
 same set) - identical engine settings in both: 512k, `--ssd-cache 36
---reserve-mib 1664 --suffix-draft 0`, env `DS4_INDEX_TC=1 DS4_CHUNK_GFX11=16384 DS4_RING_MB=128 DS4_HC_STREAM=1
+--reserve-mib 1664 --suffix-draft 0`, env `DS4_INDEX_TC=1 DS4_ATTN_W_CACHE=0 DS4_CHUNK_GFX11=16384 DS4_RING_MB=128 DS4_HC_STREAM=1
 DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_KV_ONE=1 MAYA_DS4_FIN_FOLD=1
 MAYA_DS4_SLOT_KEEP=1 MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ
 (rationale, tuning arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203/20261206, the abiray
@@ -227,6 +227,7 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 | `DS4_HC_STREAM=1` | keeps the hybrid-cache mix/split on the layer's own stream (HIP defaults to a side stream): +4 % tg, bit-identical math |
 | `DS4_HC_MIX_SPLIT=2` | one launch for a window's hc_mix + hc_split on the side stream (exact, load-checked) |
 | `DS4_ROUTE_FUSE=1` | a decoded token's router gate and the next layer's guess in one launch (exact, load-checked): the largest single tg gain of the decode fusions |
+| `DS4_ATTN_W_CACHE=0` | 1.2.35's new default-on attention-weight cache reconstructs the FP16 attention weights once per slab and then runs the projections through `gemm_cached` -> `cublasGemmEx` (hipBLAS), whose gfx1100 dense kernels are much slower than the hipBLASLt picked algorithms on the stock `gemm()` path. It engages on our TP2 lanes because the 16K chunk runs in attention slabs (`c.A` ~1024 rows on 24 GiB cards), even though `slab_ar` itself is `nm > 2` only. `0` restores the hipBLASLt path: 52K probe pp 948 -> 1,214 t/s, 512K ladder 40 % 1,022.8 -> 1,219.6 t/s (85 % 955.9 -> 1,112.7 t/s; tg 31.70 / 34.10), canonical answer hashes unchanged; adopted 2026-12-22 ([notes/maya.md](../../notes/maya.md) 20261222) |
 | `MAYA_DS4_KV_ONE=1` | one decode window's attention core copies the ring's rows out, finishes the window's new KV rows (norm, rotation, rounding) and writes them back into the ring in one launch instead of three (bit-exact; a DSpark block keeps its ring as it was). Screened 2026-12-06: +0.85 % tg at 52K alone |
 | `MAYA_DS4_FIN_FOLD=1` | the attention output's finish (its inverse rotation) in the few-queries sparse-attention kernel, each block its own head's vector, and with `MAYA_DS4_KV_ONE=1` also q's rotation in extra blocks of that launch: two launches fewer a layer, bit-exact. With KV_ONE: **+1.6 % tg at 52K** in the content-locked screen, confirmed +1.2-2.1 % in three counting pairs and +1.5/2.1 % in two prose-copy pairs, pp flat; adopted 2026-12-06 ([notes/deepseek/v41f1017.md](../../notes/deepseek/v41f1017.md) 20261206) |
 | `MAYA_DS4_EG_LATE=1` | a one-chunk prompt's layers start before all its Engram rows are read (each Engram layer waits for its own table; same rows, same bits): short one-chunk pp +2.4-5.9 % at ~4-16K tokens (largest when the rows come cold from the SSD), long-prompt pp neutral at 40/85 % of 512k, 7/7 gates; screened and adopted 2026-12-03 ([notes/deepseek/v41f1017.md](../../notes/deepseek/v41f1017.md) 20261203) |
@@ -284,7 +285,7 @@ write only appears on a setup/pack rebuild); each bump's kept conversations and 
 
 Bump verification (the functional gates, cold starts, live-config equality, reserve honesty, slot outcomes,
 answer-identity hashes, 512k ladders and the opt-in knob screens behind every number above) is recorded per bump
-in [notes/maya.md](../../notes/maya.md): 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
+in [notes/maya.md](../../notes/maya.md): 1.2.35 on 20261222, 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
 before it 20261104-20261211.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
@@ -389,14 +390,14 @@ Operational notes:
 On a machine with Docker and ~40 GB free (the ROCm SDK, the compile and the image), e.g. fedora-tuf:
 
 ```sh
-git clone --depth 1 --branch v1.2.33 https://github.com/mw00/project-maya.git maya   # next to this repo
+git clone --depth 1 --branch v1.2.35 https://github.com/mw00/project-maya.git maya   # next to this repo
 docker build -f deploy/maya/Dockerfile \
   --build-arg BASE_IMAGE=docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete \
   --build-arg ROCM_VERSION=7.2.1 \
   --build-arg LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d \
   --build-arg HIP_ARCH=gfx1100 \
   --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe,maya-nemochonk \
-  --build-arg MAYA_REV=v1.2.33 \
+  --build-arg MAYA_REV=v1.2.35 \
   --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -t llm-ops-maya:local .
 ```

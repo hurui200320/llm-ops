@@ -507,3 +507,105 @@ deployed in `deploy/llama-swap.config.yaml` at commit `4abc2bf`).
   refusal-direction file (the ablation the TODO wants to try is built in). KV default f16; the engine's `--kv auto`
   (q8 past 512K) stays undeployed per the lossy-default audit. On 2x24 GiB (both 7900 XTX): Maya-L needs CPU expert
   offload, Maya-M is borderline, Maya-S fits with KV headroom.
+
+# 20261222 Maya 1.2.35: Qwen4/Intel batch, DS `DS4_ATTN_W_CACHE` prefill regression, and the opt-out
+
+Current deployed version (`v1.2.35`, tag object `b3eea77e93fa31f73d7f296b05b21f47741f208e`, commit
+`48e7fc22b7821641eaef1f323f15aa414a63a418`, 23 commits over `1.2.33`; deployed in `deploy/llama-swap.config.yaml` at
+commit `4a6d522`).
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100`, digest
+    `sha256:ec8c508adce20a3217fcbdd39abdebb8d4de452711eab04b1ae6c029c6434e8a` (30,345,319,984 B on fedora-tuf; CI
+    run `50880616940` / job `157050965612`).
+  - Build: CI build step 32 min 36 s (engines layer 22 min 44 s vs 75.5 min at 1.2.33; `maya-qwen4moe` 43.1 MB after
+    the single-arch fix; vision layer 8 min 56 s).
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…`, the hipBLASLt table
+    (`gfx1100-glm-hipblaslt-100202.txt`), `setup.py` untouched (llama.cpp pin, `PY_PACKAGES`), session ABI
+    `0.1.27` (`project(maya VERSION 0.1.27)` unchanged), `src/core` (GLM engine), `tools/vision`, `tools/hip`
+    untouched. `maya-ds4 --version`: `maya-ds4 1.2.35 (build 48e7fc22…)`. `maya-nemochonk` and `maya-qwen4moe`
+    still have no lane.
+- **Diff classification (185 files, +45,945/−3,336; 23 commits)**:
+  - **`maya-ds4`**: v1.2.34's large DS4 batch and v1.2.35's DS4 fixes: EXL3 1214 quants and native Blackwell
+    `sm_120a` kernels (off-path), built-in MTP / DSpark VRAM budgeting (`#1912`), loopback mixed-GPU splits and
+    `MAYA_POOL_BIND` / `MAYA_POOL_PEER` (`#1968`), per-device indexer scratch (`#1970`), active ablation row check
+    (`#1973`), strict CLI `num()` range checks (`#1954`), plus new default-on HIP paths (`DS4_CHUNK_ALIAS`,
+    `DS4_EG_COL_OUTER`, `DS4_INDEX_SHARD`, `DS4_SKIP_HEAT`, `DS4_HAND_SHARD`, `DS4_HC_BATCH`, `DS4_ATTN_W_CACHE`,
+    `DS4_ATTN_F16_OUT`). `ds4_kernels.cu` also rewrites `topk_kernel`, `route_publish_kernel` and `moe_combine`
+    (`moe_combine_f4_kernel`, `finish_rope_only_kernel`, fused HC post), and `ds4_model.cu` adds attention-weight
+    caching / `gemm_cached` and the dense GEMM slab plumbing.
+  - **GLM (`maya`)**: engine sources untouched; `src/core` only `serve/frontend.py` GLM tool-call parser recovery
+    (`#1959`). GLM kernels and tuning unchanged (sl1b2, RDNA3 dense GEMVs, hipBLASLt `100202`, int8 KV); zero
+    `glm stall:`, no `glm hc: ... refused`.
+  - **Qwen4 / Intel / installer**: Qwen4 asymmetric KVarN KV caches, rolling FP16 tail, opt-in CUDA KV streaming and
+    DFlash2 (`#1938`), unified-memory plan fix (`#1768`), attribution notice; Intel Arc Pro B65/B70 AOT SYCL and
+    XMX (`#1925`); nemochonk SMT default threads (`#1957`), Windows ARM64 (`#1933`), cross-vendor CUDA+HIP
+    (`#1868`); updater hardening and README community benchmark rows. `PY_PACKAGES` unchanged.
+  - **Lossy-default audit**: no new lossy default on the deployed serving paths. Precision-changing switches stay
+    opt-in and off: `DS4_AR_Q8`, `DS4_EG_Q8`, `DS4_YOCO_CACHE`, `DS4_GATE_BLAS`, `DS4_MOE_SLAB_AR`, `DS4_HC_BF16`,
+    `DS4_HC_INV_REUSE`, `MAYA_DS4_FLY_WINDOW`, `DS4_PROMPT_FAST`, qwen4moe KVarN / DFlash2 / CUDA KV streaming,
+    nemochonk `--kv auto`. `DS4_CHUNK_ALIAS`, `DS4_INDEX_SHARD`, `DS4_HAND_SHARD` and `DS4_ATTN_W_CACHE` are
+    precision-preserving; `DS4_ATTN_W_CACHE` is not lossy (same FP16 weights and FP32 accumulation, canonical answer
+    hashes) but is a prefill regression on this gfx1100 pair (below), so the DS lanes pin `DS4_ATTN_W_CACHE=0`.
+- **Verification (3 production lanes through llama-swap, stock 1.2.35)**:
+  - 7/7 gates on all lanes + GLM `:ablation` (4K `prompt_tokens` 1,146 both DS lanes, 10,579 GLM plain/alias): 6/6
+    gate.py (chat, tool call, `reasoning_effort: none`, primes, fenced code, 420x420 picture) + gate4k.py (3840x2160
+    picture). Cold starts `27.8 / 26.2 / 40.1 s` (DS / abiray / GLM; 1.2.33: `54.0 / 45.0 / 37.1 s`).
+  - Live configs match the repo copies (no `differs from the repo copy` line on any lane); GLM vision footprint
+    pinned 4711 MiB; slots preserved: DS vanilla 4 / 24 MB, abiray 2 / 12 MB, GLM 2 / 227 MB (no pack rebuild).
+  - Reserves: DS new build key (adds `mtp 0 lookup 0`; n_mtp=0, lookup=0 -> `draft_reserve` 0), first start free
+    1,624/1,622 MiB with `late` 0 (1.2.33: 1,604/1,596), no reserve-short restart; 4,579 VRAM experts (2,460 + 2,119
+    vs 1.2.33 2,440 + 2,108 = 4,548; `DS4_CHUNK_ALIAS` frees ~270 MB/GPU); adaptation warnings stepped 256/256 to
+    384/384; clean state-probe re-recorded `late` 64/64. GLM 1,202/676 MiB beside 1,200/650 (`late` 0/32). The
+    expected `--tp 2` uneven-block warning appears on both DS lanes.
+- **512K ladder (tune trees, `cache_n` 0, stock 1.2.35)**:
+  - **DS (2 runs x 2 reps/level = 4 reps a level)**:
+    - r1: 40 % pp `979.00 / 1,048.20` (mean **1,013.60**), tg `31.50 / 33.10` (mean **32.30**); 85 % pp
+      `954.50 / 958.70` (mean **956.60**), tg `33.00 / 32.60` (mean **32.80**).
+    - r2: 40 % pp `991.60 / 1,072.40` (mean **1,032.00**), tg `31.90 / 34.00` (mean **32.95**); 85 % pp
+      `954.70 / 955.70` (mean **955.20**), tg `33.30 / 33.20` (mean **33.25**).
+    - Pooled: 40 % pp mean **1,022.8** (-22.5 % vs 1.2.33's 1,319.0), tg mean **32.6** (+20.8 %); 85 % pp mean
+      **955.9** (-21.2 % vs 1,213.2), tg mean **33.0** (+21.4 %). The 85 % pp is below the 1,000 t/s guideline.
+      Answer identity: thinking-off `2665db3a…` both runs (canonical), thinking-on `1eed273d…` r1 (documented
+      variant) and `a68ac5c2…` r2 (canonical). Floors 636/386 MiB (r1) and 1,043/770 MiB (r2); `MemAvailable`
+      10.3-11.6 / 10.6-11.9 GiB; swap free 67,207-68,696 MiB.
+  - **GLM (1 run x 1 rep)**:
+    - r1: 40 % pp **1,198.40** / tg **17.60** (accept 0.7845), 85 % pp **1,206.10** / tg **18.20** (accept 0.7536).
+    - Pooled comparison: 40 % pp 1,198.4 vs 1.2.33 pooled 1,181.4, tg 17.6 vs 18.2; 85 % pp 1,206.1 vs 1,182.75,
+      tg 18.2 vs 17.7 - parity within the unchanged engine's run-to-run spread. Answer probe `9eec69b5…` (canonical,
+      returned after 1.2.33's `f8e30bbe…` variant). Floors 291/547 MiB, `MemAvailable` 9.0-10.2 GiB, swap free
+      68,430-68,492 MiB.
+- **DS prefill regression investigation**:
+  - Same-hour 1.2.33 control (`ab1233_point.sh ctrl`, `REPS=1`, results `ds-b1233-ctrl`): 40 % pp **1,309.40** /
+    tg **26.10**; 85 % pp **1,197.60** / tg **27.40**; hashes `a68ac5c2` / `2665db3a` - confirms a real 1.2.35
+    release effect, not host state.
+  - 52K probe: 1.2.33 `ctl1233` pp `1,154.2 / 1,082.6 / 1,135.0` (mean 1,124), tg52 25.23; 1.2.35 stock
+    `927.9 / 955.2 / 956.3` (mean 946, -16 %), tg52 29.02 (+15 %). 1.2.35 knob screen (52K pp / tg52): ctl
+    946/29.02, `DS4_CHUNK_ALIAS=0` 950/29.12, `DS4_EG_COL_OUTER=0` 909/33.95, `DS4_INDEX_SHARD=0` 933/29.30,
+    `DS4_SKIP_HEAT=0` 979/30.98, `DS4_HAND_SHARD=0` 917/27.50, `DS4_HC_BATCH=0` 952/28.23; none restores pp.
+  - Profiling one 52K prompt with `rocprofv3 --kernel-trace --stats` (temporary container with `libdw1` added; tune
+    tree): dense GEMM `Cijk` kernels total **19.11 s** in 1.2.35 vs **6.84 s** in 1.2.33 (sum over both GPUs;
+    1.2.35 `HSS_BH_MT64x32x8` 14.87 s / 2,921 calls, `HHS_BH_MT64x64x16` 1.69 s / 8,800, `HSS_Bias MT96x96x32`
+    1.71 s / 585; 1.2.33 `HSS_Bias MT96x96x32` 5.91 s / 15,845 + 0.74 s `MT128x256x16` / 163). The wait kernels are
+    the same size (`wait_flags_kernel` 40.93 s vs `xfer_get_kernel` 40.49 s; the CPU-lane expert streaming wait
+    dominates).
+  - Root cause: 1.2.35's new default-on `DS4_ATTN_W_CACHE` caches the reconstructed FP16 attention weights
+    (`wq_b`, `wo_a`, `wo_b`, and shared-expert weights in the overlap branch) and then runs the projections through
+    `gemm_cached` -> `cublasGemmEx` (HIP shim: `hipblasGemmEx` / rocBLAS) instead of the stock `gemm()` path's
+    `lt::gemm` (hipBLASLt picked algorithms). On gfx1100 those rocBLAS dense kernels are much slower for these
+    shapes; the cache engages on this TP2 lane whenever `attn_slabs.size() > 1` (the 16K chunk exceeds `c.A`), even
+    though `slab_ar` itself is `nm > 2` only. `DS4_ATTN_W_CACHE=0` restores the hipBLASLt path: 52K quick probe pp
+    **1,213.7** (wall 43.8 s) vs stock 948.4 (55.8 s), canonical hashes `a68ac5c2` / `2665db3a`.
+  - 512K ladder with `DS4_ATTN_W_CACHE=0` (arm `wcache0`, one run, `REPS=1`): 40 % pp **1,219.60** / tg
+    **31.70**; 85 % pp **1,112.70** / tg **34.10**; both `cache_n` 0, canonical hashes `a68ac5c2` / `2665db3a`.
+    Against the stock 1.2.35 pooled ladder this is +19.2 % pp at 40 % and +16.4 % at 85 % (tg -2.8 % / +3.3 %,
+    inside the stock run spread); both levels clear the 1,000 t/s pp and 25 t/s tg targets. The ~7 % gap to the
+    1.2.33 control (1,309.4 / 1,197.6 at 05:50) matches host drift: the 07:20 run had load average ~12 from
+    background btrfs/kcryptd writeback, which also depressed the fresh 1.2.33 52K profile from 1,154 to 988.
+- **Adopted**: `DS4_ATTN_W_CACHE=0` in both DS lane configs (vanilla and abiray, identical env) and documented in
+  `deploy/maya/README.md`; the GLM lane is untouched. With the pin, 1.2.35 keeps its ~20 % decode gain and returns
+  DS prefill above the 1,000 t/s guideline, while GLM stays at parity. The live fedora-tuf checkout still runs the
+  stock 1.2.35 config until the repo change is committed and pulled.
+- **Follow-up**: upstream `DS4_ATTN_W_CACHE` (default on in 1.2.35) selects a slow rocBLAS dense GEMM path on
+  gfx1100; candidate issue report to `mw00/project-maya`. Revisit the pin when upstream fixes or gates the cache
+  for small TP groups.
