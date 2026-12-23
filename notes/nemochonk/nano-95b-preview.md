@@ -177,3 +177,277 @@ Reasoning gate: reasoning efforts high, failed aime26-15, changing to max failed
 Coding将runner上的配置改成默认max reasoning efforts，结果：18/20，Java通过7/8，JS/TS通过7/8，CPP通过4/4。和其他coding测试一样，axios__axios-6539测试是上游验证时失败，模型本身成功提交了代码。唯一出错的是google__gson-1100，和 DeepSeek V4.1 Flash一样只增加了null检查，而没有检查是否是JsonToken.NULL。通过分析轨迹报告，轨迹第 5、12、14 步的思考过程表明它清楚地发现了 read() 会在反序列化 null 时抛出 JsonParseException（甚至写出了完全正确的修复代码），但出于避免超出 Issue 描述范围（Issue 只报了序列化 NPE）以及担心破坏既有异常测试的保守判断，主动放弃了修改 read()。评测脚本 DefaultDateTypeAdapterTest#testNullValue 第一行即断言 assertNull(adapter.fromJson("null"))，直接失败并短路了后续 && 串联的 PASS_TO_PASS 用例。
 
 目前在未经速度调优的情况下，完整用时2小时22分59秒，只比Qwen3.8 Flash Next慢17分钟，位列速度第二。由于模型不会像千问那样过度思考，所以如果使用场景只是英文编码，那它有能力替代Qwen3.8 Flash Next。但中文和CJK知识欠缺，以及多语言泛化能力弱，使得舍弃Qwen3.8 Flash Next和Qwen4 Flash的收益变弱。而且NemoChonk在AIME26-15失败了，而千问是能做出来的，说明推理能力还是稍微差一些。此外还有视觉能力受限，只能看1560px的图片，再大就要缩放才行，也不比千问。但唯一的好处在于可以跑完整的MXFP4，而不必依赖诸如ISTA DASLab之类的第三方发布高质量的量化。如果未来的新模型没有高质量的小量化，那么单纯从体量来看，这个是为数不多能确保质量跑起来的大模型。
+
+# 20261223 NemoChonk Nano 95B-A7B speed tuning (Maya 1.2.35)
+
+**IN PROGRESS — per-arm results are appended below as each arm finishes.**
+
+Goal: pp + tg speed at 512K, plus the VRAM headroom calibration (target: ~500 MB free on the monitor
+GPU after load/serving/desktop, ~200-300 MB class on the headless card; the active window is dedicated).
+Constraints: F16 KV (`--kv f16`, no KV-format/streaming changes), no lossy flags (`MAYA_NC_GDP_WY=2`
+excluded; mode 3 `ozaki`/`tc_exact` is the exact WMMA path), no git operations.
+
+- **Tune tree (runner)**: `/mnt/unenc-xfs/maya/nemochonk-nano-mxfp4-tune` = copy of the lane tree
+  (tokenizer, `refusal-directions/`, 0-byte shard/mmproj placeholders, **no slots**), with
+  `maya-nemochonk/nc-eprof.base.bin` = snapshot of the production `nc-eprof.bin`
+  (sha256 `74433501035a4ed6…`, 167,956 B, 2026-12-22 21:19, after bring-up + coding bench).
+  Arm hygiene: before every start the point script resets `nc-eprof.bin` from the snapshot, removes
+  `slots.ncslots`, clears `/data/config` and lets the entrypoint install the arm config from
+  `CONFIG_SRC`.
+- **Arm configs**: `/mnt/unenc-xfs/maya/tune/nc1223/configs/<arm>/maya-nemochonk-mxfp4-hip.json`,
+  built by `nc1223/mkcfg.py` from the runner's declared production config
+  (`deploy/maya/configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`; note the runner's working
+  copy carries the user's `reasoning_effort: max` edit — the baseline `ctl` is that file verbatim).
+- **Point script**: `/mnt/unenc-xfs/maya/tune/nc1223/point.sh <arm> <tag> [reps]` — direct engine
+  container of `ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100` on port 10111 (the DS tune-tree
+  pattern: production entrypoint bind-mounted, `CONFIG_SRC` per arm, shard + mmproj bind mounts),
+  health wait, version/image assertions (`maya-nemochonk` 1.2.35), 10 s idle free-VRAM snapshot,
+  placement lines from the engine log, two bit probes (greedy seed 42 + `reasoning_effort: none`),
+  `bench/speed/run_longctx.py --model nemochonk-nano-95b --base-url http://127.0.0.1:10111 --ctx 524288
+  --in-pcts 40,85 --out-pct 1 --reps 2`, `vram_sampler.py` 5 s, logs copied to
+  `/mnt/unenc-xfs/maya/tune/nc1223/results/nc-<arm>-<tag>.*`.
+- **Protocol (tiered)**: baseline arm = production config verbatim at 40/85 % of 512K (out-pct 1,
+  2 reps). Arms: 52K pp probes + tg52 screens, then 40/85 ladder on any arm that clears +3-4 %.
+  Final adopted config gets the full 4-level curve (20/40/60/85, out-pct 10, 2 reps).
+- **Engine mechanics (source read, v1.2.35)**: RAM-tier experts are computed on the CPU
+  (`MAYA_NC_CPU_MOE` unset = on; 16T pool, avxvnni-i8 MXFP4 kernel, overlapped with GPU work via the
+  default-on shortcut overlap and prefill early-MoE dispatch); `--reserve-gb` is subtracted from
+  driver-free VRAM per card before the expert pool (symmetric; unset default 0.4 GiB); prefill chunks
+  default 4096 (`n_ubatch` cap 4096, mixed-GPU batch target cap 2048); GDP layers use the FP32 WY
+  chunked update (`MAYA_NC_GDP_WY` default `1`); MTP drafting is adaptive (window 4 → verify_window 8,
+  cutoff planned 0.35-0.55, `lookup` on under `--drafting auto`); KV-streaming auto is gated on
+  ≥2 GiB gain + ≥8 % of experts + ≥25 % pool growth.
+
+## Arm results
+
+| Arm | Change vs baseline | 40 % pp/tg | 85 % pp/tg | accept 40/85 | free VRAM serving floor (card0/card1, MiB) | Verdict |
+|---|---|---|---|---|---|---|
+| `ctl` r1 | baseline (production config verbatim, reserve 3.0) | 1470.9 / 51.15 | 1317.95 / 43.80 | 0.5648 / 0.5527 | 2052 / 1948 | baseline |
+
+- **`ctl` r1 (2026-12-23 01:08–01:31, tune tree, `--in-pcts 40,85 --out-pct 1 --reps 2`)**:
+  placement `GPU0:18L/23.7GiB GPU1:22L/29.0GiB +MTP [experts: 7933 VRAM, 6403 RAM (CPU 16T/1N
+  avxvnni-i8), 0 SSD]; ready in 21.44 s`, kv f16 5.62 GiB full context (streaming auto = off, no
+  `kv-streaming ON` line). Reps 40 %: 1475.3 / 51.80 (cache 13) and 1466.5 / 50.50 (cache 0);
+  85 %: 1322.1 / 44.10 and 1313.8 / 43.50 (cache 13 = the 13-token template wrapper of the nonce
+  prompt, not a prior-rep prefix; the instruction/nonce put the corpus after it). Finish `length`
+  (the 5242-token budget: thinking hits its 3931-token budget then answers). Expert-cache hit
+  60.4-61.0 % at 40 %, 58.4-59.6 % at 85 %. Bit probes: greedy md5 `781ffb05…`, thinking-off
+  (`reasoning_effort: none`) md5 `34e55308…`.
+- **Card mapping (established 2026-12-23 with rocminfo/lspci + the vision encode)**: `/sys card1` =
+  PCI 03:00.0 = display-connected card (`HDMI-A-1` connected; desktop ~540 MiB) = ROCm/engine
+  **GPU0** = the **monitor** card; `/sys card0` = PCI 09:00.0 = **GPU1** = the **headless** card.
+  The `vram_sampler` columns are `card0` = headless, `card1` = monitor. The engine's GPU0 (monitor)
+  is also where the in-engine vision encoder allocates (~312 MiB for a 4K picture, 6 s).
+- **VRAM observation (drives the calibration)**: free right after load and before any request is
+  4674 (headless) / 5183 (monitor) MiB, but the **serving plateau** (after the first requests
+  initialise the session workspace/KV state) is **2085 / 1959 MiB** at reserve 3.0 GiB — i.e. the
+  engine holds ~2.6 GB (headless) / ~3.2 GB (monitor) beyond the reserve while serving. That
+  plateau is the number the 500 MB / 200-300 MB target has to be read against. `--reserve-gb` is
+  symmetric (one value per card, no per-card knob), so the monitor/headless split is the engine's
+  own: the monitor card reads ~40-140 MiB *lower* free than the headless card at every setting,
+  which makes "monitor 500 / headless 200-300" unattainable together (headless would need to be
+  the lower one). The calibration targets the monitor's ~500 MiB (desktop + vision); the headless
+  card then sits ~40-400 MiB above the 200-300 ask.
+- Baseline already clears the AGENTS.md floors at 85 % (pp 1,318 ≥ 1,000, tg 43.8 ≥ 25) and sits at
+  ~40 % pp / ~66 % tg of the Qwen3.8 Flash-Next 512K reference (3,315 / 66). Host: `MemAvailable`
+  min 24,272 MiB, swap free ≥ 70,453 MiB (flat).
+
+### Arm 1 — `--reserve-gb` calibration (screens at 10 % of 512K, 1 rep; `--in-pcts 10 --out-pct 1`)
+
+| Arm | `--reserve-gb` | VRAM / RAM experts | idle free (c0/c1) | serving floor (c0/c1 = headless/monitor) | 52K pp/tg | accept | bit probes |
+|---|---|---|---|---|---|---|---|
+| `ctl` | 3.0 | 7933 / 6403 | 4674 / 5183 | 2052 / 1948 | (no 52K screen) | — | 781ffb05 / 34e55308 |
+| `r14` s1 | 1.4 | 8921 / 5415 | 3043 / 3543 | 453 / 320 | 1644.6 / 56.50 | 0.5650 | same |
+| `r145` s1 | 1.45 | 8893 / 5443 | 3087 / 3559 | 473 / 336 | 1687.3 / 57.60 | 0.5813 | same |
+| `r15` s1 | 1.5 | 8862 / 5474 | 3090 / 3559 | 442 / 384 | 1678.9 / 55.90 | 0.5521 | same |
+
+- The serving floor is quantised by the per-layer expert quota (even quota across MoE layers): ±50 MiB
+  reserve moves the floor irregularly (`r15` even reads *lower* on the headless card than `r145`), so
+  the calibration is empirical, not linear. `r145` was the first working point (headless 473 /
+  monitor 336). It was superseded later (Batch arms) by 2.4: headless ~530 / monitor ~500.
+- Reserve 3.0 → 1.45 buys **+960 VRAM experts** (7933 → 8893, +12 %; RAM tier 6403 → 5443 = −15 % of
+  the CPU-lane expert pool). Bit-identical probes on every arm so far.
+- Screens that cleared the bar go to the 40/85 ladder next (`r145` r1).
+
+- **`r145` r1 ladder (`--in-pcts 40,85 --out-pct 1 --reps 2`)**: 40 % **1,537.65 pp / 51.10 tg**
+  (accept 0.568; vs `ctl` 1,470.9/51.15 = **+4.5 % pp**, tg flat); 85 % **1,369.50 pp / 47.45 tg**
+  (accept 0.5768; vs `ctl` 1,317.95/43.80 = **+3.9 % pp / +8.3 % tg**). Reps 40 %: 1544.0/50.9
+  (cache 13) and 1531.3/51.3; 85 %: 1369.5/51.1 (accept 0.6187) and 1369.5/43.8 (accept 0.5290) — the
+  two 85 % reps split on drafting acceptance, the mean sits above `ctl`. Placement `[experts: 8893
+  VRAM, 5443 RAM (CPU 16T/1N avxvnni-i8)]`, ready 21.36 s, kv f16 full context (no stream).
+  Free VRAM through the ladder: headless (card0) 478-500 (min 456), monitor (card1) 336-345 steady
+  with one transient 5 s sample at 217 (t=225 s). Host: `MemAvailable` min 28,549 MiB, swap free ≥
+  68,905 MiB. Bit probes unchanged. **Kept** (pp win; reserve later re-tuned to 2.4 for the monitor
+  headroom target).
+
+### Arm 2 — `MAYA_NC_GDP_WY=3` (exact Ozaki-2 WMMA for the GDP WY state update)
+
+- Model geometry (GGUF metadata): 32 GDP layers, `gdp.v_head_dim` **64**, `gdp.qk_head_dim` 128,
+  `gdp.n_qk_heads`/`n_v_heads` 24, hidden 3072, streams 3, 512 experts top-10, 28 MoE layers.
+  With G_=24 the default `fp32` WY takes the `gdp_wy_state_fp32_t32_kernel` (`dev_t32` auto-on for
+  G_ ≥ 16); mode 3 swaps the state kernel for `gdp_wy_state_ozaki_tc_kernel` (mat stays fp32; the
+  gate `use_ozaki = mode==3 && has_wmma && Vh_==64` is satisfied on gfx1100).
+- `wy3` s1 (52K screen on `r145` base): pp **1662.6** / tg 56.8 / accept 0.5647 / free 471-347 /
+  bit probes unchanged — vs the `r145` s1 control 1687.3 / 57.6 / 0.5650 and the three reserve screens
+  1644.6-1687.3 pp: **−1.5 % pp, inside screen noise, no win**. **Rejected (neutral)**: GDP WY is not
+  the prefill critical path on this lane (the CPU-lane MoE overlap sets the pace, see Arm 4); do not
+  retry unless the CPU lane stops dominating prefill.
+
+### Screens on `r145` base (52K screens: `--in-pcts 10 --out-pct 1 --reps 1`; control `r145` s1 = 1687.3 pp / 57.6 tg / accept 0.5813; screen noise ~±1.5 % pp from the r14/r145/r15 spread 1644.6-1687.3)
+
+| Arm | Knob | 52K pp | tg | accept | free floor c0/c1 | Verdict |
+|---|---|---|---|---|---|---|
+| `threads8` | `--cpu-threads 8` (8 P-cores pinned; default 16 = 8 P + 8 E) | 1600.7 (−5.1 %) | 56.2 | 0.5536 | 492 / 347 | Rejected — E-cores contribute; wrong hint: `MAYA_NC_CPU_LANE_CPUS` can only reorder the 16-core physical list, never add P-HT siblings, so pinned 8 = P-cores only |
+| `threads24` | `--cpu-threads 24` (unpinned all logical, P+HT+E) | 1583.7 (−6.1 %) | 50.6 (−12 %) | 0.5639 | 473 / 347 | Rejected — HT/oversubscription hurts both axes (pool unpins when nt > 16 allowed) |
+| `flow0` | `MAYA_NC_CPU_FLOW=0` (two-pass instead of default single-barrier flow pipeline) | 1682.6 (−0.3 %) | 57.9 | 0.5797 | 473 / 347 | Rejected (neutral) |
+| `ch8k` | `--prefill-chunk 8192` | 1673.8 (−0.8 %) | 60.4 (+4.9 %) | 0.5880 | 492 / 347 | pp neutral; tg win not trusted at 1-rep screen noise (acceptance drift) — see ch16k |
+| `ch16k` | `--prefill-chunk 16384` | 1683.1 (−0.2 %) | 59.5 (+3.3 %) | 0.5831 | 492 / 347 | pp neutral; unlike GLM's 16K-chunk win the prefill is CPU-lane-paced, so larger chunks buy no pp here |
+| `pmin07` | `--spec-min-p 0.7` (overrides the adaptive 0.35-0.55 planner) | 1677.0 | 54.3 (−5.7 %) | 0.6247 | 492 / 347 | Rejected — acceptance rises (0.62) but offered drafts fall 4200 → 3200, total kept drops (2364 → 1999); the adaptive policy is better here |
+
+- Bit probes unchanged on every screen above; all arms ran 16T CPU pool except `threads8`/`threads24`.
+- Default CPU pool is exactly 8 P-core first-threads (cpu 0,2,4,6,8,10,12,14) + 8 E-cores (16-23);
+  `--cpu-threads N ≤ 16` pins to the first N of that list, `N > 16` unpins.
+
+### Arm 3 — `MAYA_NC_BATCH_MAX` (prefill row group; auto pick on discrete HIP is capped at 1024 and fit-checked, explicit bypasses the cap and is charged outside the expert budget)
+
+| Arm | Config | VRAM/RAM experts | 52K pp | tg | accept | free floor c0/c1 |
+|---|---|---|---|---|---|---|
+| `r145` s1 (ctl) | auto (resolves to 1024) | 8893 / 5443 | 1687.3 | 57.6 | 0.5813 | 473 / 347 |
+| `bm512` | `MAYA_NC_BATCH_MAX=512` | 8893 / 5443 | 1344.0 (−20.3 %) | 57.8 | 0.5731 | 648 / 567 |
+| `bm1024` | `MAYA_NC_BATCH_MAX=1024` | 8893 / 5443 | 1675.1 (−0.7 %) | 57.2 | 0.5696 | 492 / 413 |
+| `bm2048` | `MAYA_NC_BATCH_MAX=2048` | 8893 / 5443 | **1879.0 (+11.4 %)** | 57.2 | 0.5536 | 188 / 109 |
+| `r175bm2048` s1 | accept 2048 + reserve 1.75 | 8708 / 5628 | **1876.2 (+11.2 %)** | 56.3 | 0.5662 | 488 / 429 |
+| `r245bm4096` s1 | accept 4096 + reserve 2.45 | 8275 / 6061 | **1955.9 (+15.9 %)** | 55.9 | 0.5517 | 584 / 537 |
+
+- The auto pick (`r145` sigil 1687) equals `bm1024` within noise; halving to 512 costs 20 % pp,
+  doubling to 2048 buys +11 %, 4096 adds only +4 % more. The workspace scales ~300 MiB/card per
+  doubling at the top (bm1024 → 2048 → 4096) and is **not** charged to the expert pool: `bm2048` at
+  reserve 1.45 pushed the free floor to 188 (headless) / 109 (monitor) MiB (below the headroom
+  target) while keeping 8893 experts; the reserve has to be raised to pay for the workspace and the
+  pool shrinks accordingly (8708 experts at 1.75).
+- Two candidates at matched free-VRAM (~490 / 430): **A** = `reserve 1.75 + batch 2048` (8708
+  experts, 52K pp 1876) vs **B** = `reserve ~2.55 + batch 4096` (~8200 experts, 52K pp 1956 = +4 %
+  pp / −6 % VRAM experts). A's 40/85 ladder runs first; B's follows if the pp/tg split at depth
+  needs it.
+
+- **`r175bm2048` r1 ladder (candidate A)**: 40 % **1,704.20 pp / 50.30 tg** (accept 0.5329; vs `r145`
+  1,537.65/51.10 = **+10.8 % pp**, tg −1.6 %); 85 % **1,499.70 pp / 44.85 tg** (accept 0.5543; vs
+  `r145` 1,369.5/47.45 = **+9.5 % pp**, tg −5.5 % inside the 2-rep drafting spread). vs `ctl`: +15.9 %
+  pp at 40 %, +13.8 % pp at 85 %; tg within spread. Reps 40 %: 1709.3/50.0 (cache 13) and
+  1699.1/50.6; 85 %: 1499.2/44.9 and 1500.2/44.8. Free floors **461 / 419 MiB** (headless steady
+  461-488, monitor 419-429), `MemAvailable` min 26,409 MiB, swap free ≥ 69,063 MiB. Placement
+  `[experts: 8708 VRAM, 5628 RAM]`, ready 21.33 s, bit probes unchanged.
+
+- **`r235bm4096` r1 ladder (candidate B, adopted base)**: 40 % **1,773.95 pp / 49.75 tg** (accept
+  0.5401), 85 % **1,553.95 pp / 43.00 tg** (accept 0.5403). vs A: **+4.1 % pp / −1.1 % tg at 40 %,
+  +3.6 % pp / −4.1 % tg at 85 %** (the 371-expert pool cut: 8337 vs 8708). Reps 40 %: 1779.4/49.8
+  and 1768.5/49.7; 85 %: 1551.6/42.5 (cache 0) and 1556.3/43.5 (cache 13, early stop 4177). Free
+  floors **493 / 419 MiB** (headless / monitor; the monitor card reads ~40-80 MiB lower). `MemAvailable`
+  min 26,392 MiB, swap free ≥ 69,094 MiB. Placement `[experts: 8337 VRAM, 5999 RAM (CPU 16T/1N
+  avxvnni-i8)]`, ready 20.91 s, bit probes unchanged. **Kept as the base**: the pp gain is the harder
+  axis; the tg difference sits inside the observed drafting spread.
+
+### Screens on the B base (52K screens; control `r235bm4096` s1 = 1963.8 pp / 57.7 tg / accept 0.5799; free 520 / 429)
+
+| Arm | Knob | Split / experts | 52K pp | tg | accept | free c0/c1 | Verdict |
+|---|---|---|---|---|---|---|---|
+| `b4096_ch16k` | `--prefill-chunk 16384` | 18/22, 8337 | 1961.2 | 55.7 | 0.5684 | 520 / 429 | Rejected (neutral) — chunk size does not move a CPU-lane-paced prefill at 4K batch either |
+| `b4096_sp1624` | `--layer-split 16,24` | 16/24, 8290 | 1967.5 | 55.9 | 0.5631 | 494 / 468 | Rejected — pp flat, fewer VRAM experts, tg not better; auto 18/22 stays |
+| `b4096_sp2020` | `--layer-split 20,20` | 20/20, 8383 | 1944.6 | 54.2 | 0.5289 | 533 / 392 | Rejected — below control on all three |
+| `b4096_progc` | `MAYA_NC_DRAFT_PROG_CONF=1` | 18/22, 8337 | 1961.2 | 56.9 | 0.5520 | 520 / 429 | Rejected (neutral, acceptance lower) |
+| `b4096_spin50` | `MAYA_NC_CPU_SPIN_US=50000` | 18/22, 8337 | 1959.0 | 55.8 | 0.5649 | 520 / 429 | Rejected (neutral; the pool spin is not on the critical path) |
+
+- Bit probes unchanged on every screen above.
+- **Adopted config (final)**: `--reserve-gb 2.4` + env `MAYA_NC_BATCH_MAX=4096` (everything else the
+  production config verbatim: `--kv f16`, `--drafting auto`, `--ram-gb 32`, `--max-context 524288`,
+  auto layer split 18/22, adaptive MTP + lookup, ablate loaded off by default; reasoning_effort stays
+  at the committed `high`). Free-with-loaded: headless ~522-536, monitor ~497-501 through the ladder
+  (final2 gates: fresh-serving 522 / 497), with a ~312 MiB monitor-card transient dip during a 4K
+  in-engine vision encode (128 MiB floor for 6 s; encode still runs on GPU in 6.0 s). Why the CPU
+  lane is the ceiling (bandwidth arithmetic): each RAM-tier expert is ~3.3 MB of MXFP4; a decode
+  round touches ~T x 280 x 40 % unique experts from RAM (~1.4 GB at T=4), i.e. tens of milliseconds
+  at ~50 GB/s host bandwidth — tg scales with the VRAM expert share, which is why the `--reserve-gb`
+  arm is the only lever that moves tg.
+- **Reasoning-effort provenance**: all arms and the `ctl` baseline above were built at 01:05-03:40
+  from the runner working copy while it carried the user's `reasoning_effort: max` edit (every
+  engine start log confirms `thinking level when a request names none: max`). The runner checkout
+  was reset to HEAD (`692822d`, config committed as `"high"`) at 01:49; the `final` arm config was
+  therefore built from the committed file (`high`). NemoChonk's server thinking budget is 32768
+  tokens at every level (`think_budget_max` is GLM-only), so the level does not change the token
+  rate; the knobs under test (reserve / batch / workspace layout) are structural. The final full
+  4-level ladder + gates run on the committed `high` config and are the authoritative deployment
+  numbers.
+- **Runner state for recovery**: tune tree `/mnt/unenc-xfs/maya/nemochonk-nano-mxfp4-tune`,
+  arm configs `/mnt/unenc-xfs/maya/tune/nc1223/configs/<arm>/`, results (logs, csv, json, engine
+  logs) `/mnt/unenc-xfs/maya/tune/nc1223/results/nc-<arm>-<tag>.*`, scripts `nc1223/point.sh`
+  (arm ladder/probe), `nc1223/mkcfg.py` (arm config builder), `nc1223/gates.sh` (gate.py 6/6 +
+  gate4k + vision VRAM sampler + ablation smoke). `final` arm = reserve 2.35, `final2` = the
+  shipped reserve 2.4 config.
+
+### Final validation
+
+- **Full 4-level curve (out-pct 10, 2 reps, tune-tree arm `final`, reserve 2.35 / 8,337 experts)** —
+  the reference curve; `final2` is this config with +0.05 GiB reserve (8,307 experts):
+
+  | in % | pp t/s | tg t/s | accept | reps (pp/tg, osl, finish) |
+  |---:|---:|---:|---:|---|
+  | 20 | 1,879.8 | 53.35 | 0.5396 | 1891.5/52.7 (7954 stop), 1868.1/54.0 (12474 stop) |
+  | 40 | 1,764.4 | 53.05 | 0.5544 | 1767.7/51.3 (9333), 1761.1/54.8 (16290) |
+  | 60 | 1,659.4 | 48.30 | 0.5494 | 1659.3/48.9 (12112), 1659.5/47.7 (8711) |
+  | 85 | 1,546.9 | 45.85 | 0.5554 | 1542.7/44.9 (7488), 1551.1/46.8 (25657) |
+
+  All reps finished naturally (`stop`); free floors 497 (headless) / 412 (monitor) MiB; `MemAvailable`
+  min 27,439 MiB; swap free ≥ 68,804 MiB; bit probes `781ffb05…` / `34e55308…` (unchanged from `ctl`).
+
+- **Shipped config ladder (`final2` = reserve 2.4, batch 4096, reasoning `high`; 40/85 %, out-pct 1,
+  2 reps)**: 40 % **1,771.80 pp / 50.85 tg** (accept 0.5477; reps 1777.5/51.0, 1766.1/50.7); 85 %
+  **1,550.90 pp / 43.90 tg** (accept 0.5338; reps 1548.5/44.4, 1553.3/43.4). vs the `ctl` baseline
+  (1,470.9/51.15 and 1,317.95/43.80): **+20.5 % / +17.7 % pp**, tg at parity inside the drafting
+  spread (the 3.0→2.4 reserve + batch change did not lower tg). Free floors **513 (headless) / 522
+  (monitor) MiB**; `MemAvailable` min 26,947 MiB; swap free ≥ 68,948 MiB; ready 20.97 s; placement
+  `[experts: 8307 VRAM, 6029 RAM (CPU 16T/1N avxvnni-i8), 0 SSD]`; bit probes unchanged.
+  AGENTS.md floors at 85 %: pp 1,551 ≥ 1,000, tg 43.9 ≥ 25 ✓. Against the Qwen3.8 Flash-Next
+  512K/INT8-KV reference (3,315 pp / 66 tg at 85 %): pp ~47 %, tg ~66 % — the remaining gap is the
+  model/engine class (95B-A7B with 42 % of expert activations CPU-computed vs a fully-resident
+  Strata layout), not a tuning miss.
+
+- **Gates on `final2` (tune tree, `gates.sh`)**: `gate.py` **6/6**; `gate4k.py` PASS
+  (`prompt_tokens` 1766, 3840x2160 → 1540x868, GPU encode 6.0 s, `1705 rows of 3072`); `/health`
+  `max_context` 524288, `images` true, `ablate` available/default false, version 1.2.35; ablation
+  smoke plain vs `ablate:true` both answered `ALPHA`. Fresh-serving free 522 (headless) / 497
+  (monitor); during the 4K encode the monitor card dips ~370 MiB (floor 128 MiB, 6 s) and returns to
+  620 — the encoder runs on GPU0 (the monitor card).
+- **Production port and validation (2026-12-23 ~07:00, through llama-swap :8080)**: config copied to
+  the runner checkout's `deploy/maya/configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`
+  (reserve 2.4, `MAYA_NC_BATCH_MAX` 4096, `reasoning_effort` high), README + llama-swap comment
+  updated (uncommitted working-tree changes for review). Lane wake 40.8 s (includes slot restore),
+  engine ready 21.56 s, live config carries `--reserve-gb 2.4` + `MAYA_NC_BATCH_MAX=4096`, placement
+  `8307 VRAM / 6029 RAM`. Through llama-swap: `gate.py` **6/6**, `gate4k.py` PASS (1766 prompt
+  tokens, GPU encode 6.0 s), `nemochonk-nano-mxfp4:ablation` answered with the conversation cache
+  reset (cached_tokens 22 → 13), `/upstream/.../health` clean. Free right after that short serving:
+  520 (headless) / 530 (monitor) MiB. Lane unloaded via `GET /unload?model=nemochonk-nano-mxfp4`
+  (200; container gone, GPUs back at idle).
+- **Notes/measurement caveat**: the maya server handles NemoChonk's thinking budget by closing the
+  first engine GEN at ~3,940 tokens and continuing from a restore point (`cancel (STOP)` + a second
+  `serve` line with the partial output reused); `run_longctx`'s pp/tg still come from the first
+  prefill and the aggregate decode (all ladders above reconcile with the engine log), but its
+  `cache_n` field occasionally reports the continuation's reused count (the "cache_n=13" warnings are
+  the 13-token template wrapper; one screen read a garbled 52,074). The out-pct-10 full curve is
+  single-GEN (`stop`) and unaffected.
+
+### Rejected / do-not-repeat (summary; tables above carry the numbers)
+
+| Knob | Result | Why |
+|---|---|---|
+| `MAYA_NC_GDP_WY=3` (exact Ozaki-2 WMMA) | pp −1.5 % (noise) | GDP WY not the prefill critical path (CPU-lane paced) |
+| `--cpu-threads 8` / `24` | pp −5-6 %, tg −2 to −12 % | 16T default (8 P first-threads + 8 E, pinned) is best; E cores contribute, HT/oversubscription hurts |
+| `MAYA_NC_CPU_FLOW=0` | neutral | default single-barrier flow stands |
+| `--prefill-chunk 8192` / `16384` | pp neutral at 4K batch | chunk does not matter when the row group (batch) is the lever |
+| `MAYA_NC_BATCH_MAX=512` / `1024` | −20 % / −0.7 % pp vs auto | auto = 1024; 2048 = +11 %, 4096 = +4 % more (adopted 4096) |
+| `--spec-min-p 0.7` | tg −5.7 % | acceptance 0.62 but kept tokens drop 2364 → 1999; adaptive policy is better |
+| `MAYA_NC_DRAFT_PROG_CONF=1` | neutral | acceptance lower (0.552) |
+| `--layer-split 16,24` / `20,20` | pp flat/below, fewer experts | auto 18/22 stands |
+| `MAYA_NC_CPU_SPIN_US=50000` | neutral | pool spin not on the critical path |
+| `--kv` / `--kv-streaming` / `--kv-resident` | untouched | constraint: F16 KV, streaming auto resolves off (5.62 GiB full context in VRAM) |
+| `--kv q8`, `GDP_WY=2` (tc), `MAYA_NC_MMAP_EXPERTS`, `HOT_SWAP`, `EXP_PROMOTE`, `TP`, CUDA-only `PIPE_P2P`/`AR_*`, `SDMA_STAGE`, `BF16_TC`, `IQ_CPU_TIER` AVX-512 | not run | lossy, rejected in bring-up, or off the gated code path (see source notes in the plan) |
+| `--ram-gb` change | not run | all 14,336 experts already resident (0 SSD); `MemAvailable` ≥ 26.9 GiB, swap flat |

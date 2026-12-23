@@ -7,7 +7,7 @@
     "--max-context", "524288",
     "--kv", "f16",
     "--gpus", "0,1",
-    "--reserve-gb", "3.0",
+    "--reserve-gb", "2.4",
     "--ram-gb", "32",
     "--drafting", "auto",
     "--mmproj", "/data/vision/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf",
@@ -44,7 +44,8 @@
     "MAYA_NC_SLOT_KEEP": "1",
     "MAYA_NC_SLOT_FILE": "/data/maya-nemochonk/slots.ncslots",
     "MAYA_NC_SLOT_FILE_MIB": "16384",
-    "MAYA_NC_SLOT_MIB": "8192"
+    "MAYA_NC_SLOT_MIB": "8192",
+    "MAYA_NC_BATCH_MAX": "4096"
   },
   "log": "/opt/maya/maya-nemochonk-mxfp4-hip.log",
   "installer": {

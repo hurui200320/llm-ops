@@ -237,7 +237,9 @@ lane: 20261112).
 
 The NemoChonk lane's config is `configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`: the 1.2.35 setup's own
 config (`maya.py --setup --backend hip --yes --no-start --model nemochonk-maya-l --model-dir /data --models-dir
-/data --gpus 0,1 --context 524288 --kv f16`) ported with `--ram-gb 32` and an env block (below). The `-hip` suffix
+/data --gpus 0,1 --context 524288 --kv f16`) ported with `--ram-gb 32`, the tuned speed/headroom knobs
+(`--reserve-gb 2.4`, `MAYA_NC_BATCH_MAX=4096`) and an env block (below; tuning arms and numbers:
+[notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223). The `-hip` suffix
 is ours: maya.py writes this family's config as `maya-nemochonk-maya-l.json` with no backend suffix, while the
 entrypoint's glob needs `maya-*-hip.json`.
 
@@ -361,9 +363,10 @@ mmproj at `/data/vision/<name>`. The mmproj's container path is load-bearing: it
 | --- | --- |
 | `--max-context 524288` | 512k context (a supported setup context; the model's trained context is 1M) |
 | `--kv f16` | **F16 KV pinned explicitly** (the no-lossy-optimization rule). The engine default is already F16, and its `--kv auto` stays F16 to 512K and switches to Q8 only past it; the explicit pin keeps that independent of the default. Engine log at load: `context 524288, kv f16 (f16) 5.62 GiB at the full context` |
-| `--gpus 0,1`, `--reserve-gb 3.0` | both cards, layer split, with the setup's computed per-card reserve (`max(2.0, hip_reserve_mib/1024)`, 3072 MiB for discrete AMD). Maya-L is 60 GB of weights on 2x24 GiB: 7935 experts live in VRAM and 6401 in the host RAM tier, 0 on SSD (all 14336 resident) |
+| `--gpus 0,1`, `--reserve-gb 2.4` | both cards, layer split (auto resolves to `GPU0:18L GPU1:22L`; ROCm GPU0 = the monitor card `/sys card1`, GPU1 = the headless `/sys card0`). Maya-L is 60 GB of weights on 2x24 GiB: 8307 routed experts live in VRAM and 6029 in the host RAM tier (CPU-computed), 0 on SSD (all 14336 resident). The reserve is the VRAM headroom knob and **symmetric per card** (no per-card knob in the engine): the setup's 3.0 left the serving plateau at ~2.1 GiB/card; 2.4 plus the batch workspace below lands free-with-loaded at ~500 MiB on the monitor card and ~530 MiB on the headless card through a 512k ladder, with a ~370 MiB transient dip on the monitor card during a 4K in-engine vision encode (the encoder runs on GPU0, 6 s, then returns). 3.0 → 1.45 (before the batch change) bought +960 VRAM experts and +4 % pp ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223) |
 | `--ram-gb 32` | host RAM expert tier budget (KV RAM is subtracted from it). The setup leaves `--ram-gb auto` on discrete AMD, which sizes the tier from `MemAvailable` (~43 GB on this 62 GB host); explicit 32 keeps host headroom for the desktop. `MAYA_NC_MMAP_EXPERTS=1` (zero-copy OS-cached residency, 0 RAM experts) is the alternative arm if RAM pressure returns ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261222) |
-| `--drafting auto` | built-in MTP drafter (the setup default on multi-GPU HIP) |
+| `--drafting auto` | built-in MTP drafter (the setup default on multi-GPU HIP): MTP + n-gram lookup, adaptive verify window ≤ 8 and a self-planned confidence cutoff. `--spec-min-p 0.7`, `MAYA_NC_DRAFT_PROG_CONF=1` and the CPU-lane variants were screened and stay off (2026-12-23) |
+| `MAYA_NC_BATCH_MAX=4096` | the prefill row group. The HIP auto pick is capped at 1024 (fit-checked) and an explicit value bypasses that cap: 1024 → 2048 buys +11 % pp, 2048 → 4096 +4 % more (512 costs −20 %). The workspace is ~300 MiB/card per doubling and is **not** charged to the expert pool (it comes out of the reserve), so the reserve was raised to 2.4 to pay for it at the same ~500 MiB monitor floor. Adopted 2026-12-23: the 40/85 % ladder (out-pct 1) and the full 20/40/60/85 curve (out-pct 10) are in [notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223 |
 | `--mmproj /data/vision/…` | vision enabled, in-engine (`nc_vision`); no `maya-vision`, no `VISION_FOOTPRINT_MB`. The tower caps pictures at **1540 px** (`max_image_size` baked into the mmproj: patch 14 x merge 2 = 28 px/token; a 3840x2160 picture is resized to 1540x868, 1705 vision rows / 1766 prompt tokens). The engine has no flag to raise it, so there is no vision budget knob; the GLM-lane `vision.max_tokens` and the DeepSeek `DS4_VISION_TOKENS` do not apply |
 | `--ablate … --ablate-default off` | refusal direction loaded off by default; the `:ablation` alias turns it on per request (below) |
 | `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer |
@@ -376,8 +379,19 @@ uploads fix it: **ready in 21.02 s** on the runner, `[experts: 7935 VRAM, 6401 R
 host used ~30 GB with swap flat. Through llama-swap: 6/6 `gate.py` plus the 4K `gate4k.py` pass (4K picture 1766
 prompt tokens, resize logged as 3840x2160 -> 1540x868), `/health` reports `max_context` 524288, `images` true,
 `ablate` available with default false; a `:ablation` request resets its conversation cache as designed; a clean
-llama-swap stop wrote `slots.ncslots` (127 MB) and `nc-eprof.bin` and the lane reloaded healthy in ~20 s. Speed is
-not tuned in this deployment (no ladder).
+llama-swap stop wrote `slots.ncslots` (127 MB) and `nc-eprof.bin` and the lane reloaded healthy in ~20 s.
+
+Speed tuning (2026-12-23, same image, tune tree): `--reserve-gb 3.0 → 2.4` (VRAM headroom calibration +
+more VRAM experts) and `MAYA_NC_BATCH_MAX=4096` (prefill row group) took the 40/85 % ladder (out-pct 1,
+2 reps) from 1,471 pp / 51.2 tg at 40 % and 1,318 / 43.8 at 85 % to **1,772 / 50.9** and **1,551 / 43.9**
+(F16 KV unchanged, bit-identical greedy probes); the 4-level curve (20/40/60/85 %, out-pct 10) is
+1,880 / 1,764 / 1,659 / 1,547 pp and 53.4 / 53.1 / 48.3 / 45.9 tg. Free-with-loaded through the
+ladder: ~520 MiB headless / ~500-520 MiB monitor, with a ~370 MiB monitor-card transient during a 4K
+in-engine vision encode. Final config passed `gate.py` 6/6, `gate4k.py` and the `:ablation` alias both
+on the tune tree and through llama-swap. Rejected arms (CPU-thread variants, CPU flow schedule, chunk
+size, GDP WY Ozaki-TC, spec-min-p, layer splits, draft progressive confidence, CPU spin) and the full
+arm tables are in [notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md)
+20261223.
 
 Because that copy resets whatever changed the live config — dashboard edits, and maya.py's own rewrites after an
 upstream bump (schema migrations) — the entrypoint first **summarizes the difference** in the log, e.g.

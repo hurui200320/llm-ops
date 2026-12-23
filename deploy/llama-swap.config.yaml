@@ -596,9 +596,12 @@ models:
   #
   # Config: deploy/maya/configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json 
   # the -hip suffix is ours - maya.py writes this family's config as maya-nemochonk-maya-l.json without a
-  # backend suffix, while the entrypoint's glob needs maya-*-hip.json). 512k context, F16 KV pinned explicitly
-  # the setup's --reserve-gb 3.0 per card (hip_reserve_mib 3072 MiB), --ram-gb 32 for the host RAM expert tier (auto would size ~43 GB on this
-  # 62 GB host), MTP drafting auto, session parking via MAYA_NC_SLOT_* in the config env.
+  # backend suffix, while the entrypoint's glob needs maya-*-hip.json). 512k context, F16 KV pinned explicitly,
+  # --reserve-gb 2.4 per card (tuned 2026-12-23: free-with-loaded ~500 MiB monitor / ~530 headless,
+  # up from the setup's 3.0; symmetric knob, ROCm GPU0 = the monitor card), --ram-gb 32 for the host
+  # RAM expert tier (auto would size ~43 GB on this 62 GB host), MAYA_NC_BATCH_MAX=4096 (prefill row
+  # group; auto caps at 1024), MTP drafting auto, session parking via MAYA_NC_SLOT_* in the config
+  # env (notes/nemochonk/nano-95b-preview.md 20261223).
   "nemochonk-nano-mxfp4":
     name: "NemoChonk Nano 95B-A7B Maya-L MXFP4"
     description: "524288 ctx, maya-nemochonk, f16 KV, vision (in-engine BF16 mmproj, picture cap 1540 px), MTP drafting, 32 GB RAM expert tier, :ablation alias"
