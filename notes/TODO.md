@@ -21,9 +21,10 @@
   + Also try https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF IQ3S with llamacpp? F16 ngram, f16 (default) kv cache with 512k context with vision and MTP, can overflow to RAM? Need test.
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
   + Drop strata if it need to repack the GGUFs (like Qwen4 35B A3B)
-+ ISTA DASLab dsv41f 1214 and sc117 or abiray's abliterated quant? Should be identical to 1017, just different weight
-  + Or maybe build our own version if we can replicate ISTA DASLab's official setup (especially the corpus)
++ ISTA DASLab dsv41f 1214 abiray's abliterated quant?
 + Mistral 5 Nano deployed. But need to find abliterations, or testing the ablation.
-  + This model has a max 1540px image size limit from the model config json. This means the model can never read native 4k images. And small text like manga conversation might not be as good as qwen3.8 fn. So this won't replace Qwen3.8 FN and Qwen4 Flash.
   + Has ablation support but might need heretic, see https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored then find a way to pack into maya-L format. Should first test if ablation is good enough (the `:ablation` alias is wired on the lane; the quality eval, including thinking-on refusals, is still open). Bad if: 在长思考时拒绝，或者在回答前半段“假装答应但给不出实质内容”
   + Alternative: https://huggingface.co/OBLITERATUS/NemoChonk-Nano-95B-A7B-OBLITERATED-GGUF - the MXFP4 set staged on the runner at /mnt/unenc-xfs2/models/maya/nemochonk-nano-obliteratus (not deployed; decide after the ablation test)
++ Synbad, Speed and tool call for nemochonk nano vanilla
++ full bench for nemochonk nano ablation
++ full bench for ISTA DASLab's dsv41f 1214, replacing 1017
