@@ -141,8 +141,8 @@ surgical transplants where they exist.
 | Model / lane | Uncensored path | Why |
 | --- | --- | --- |
 | GLM-5.3-Flash (`glm53f-iq2s`) | vanilla + the `:ablation` alias, on for the whole session when needed | GLM tolerates the single-direction projection well, including under thinking (0/24 refusals at 1.5 upstream); off = 100 % vanilla; tg -4..-5 % only on ablated requests. The Derisked quant was retired 20261112 (notes/glm/5.3-flash.md) |
-| DeepSeek-V4.1-Flash-1017 (`dsv41f1017-iq2xxs`) | the plain ISTA quant for everyday work; the static uncensored quant (Abiray) for uncensored work - never the direction ablation | thinking workload; the think-off-fitted direction does not hold under thinking (92/120 at scale 1) and a refit does not help (notes/deepseek/v41f1017.md 20261112) |
 | DeepSeek-V4.1-Flash-1214 (`dsv41f1214-iq2xxs`) | the plain ISTA quant for everyday work (the 1017 post-train, same architecture); uncensored work still uses Abiray's 1017 re-quant until a 1214 uncensored quant exists | same reasoning as 1017; no 1214 abliterated quant yet (notes/deepseek/v41f1214.md 20261224) |
+| DeepSeek-V4.1-Flash-1017 (`dsv41f1017-iq2xxs`, retired from llama-swap) | the static uncensored quant (Abiray, `dsv41f1017-iq2xxs-abiray`) for uncensored work - never the direction ablation; the vanilla 1017 lane lost to 1214 on the 20261224 comparison and is kept on disk for rollback only | thinking workload; the think-off-fitted direction does not hold under thinking (92/120 at scale 1) and a refit does not help (notes/deepseek/v41f1017.md 20261112) |
 | Qwen3.8-Flash-Next (strata, `sc117`) | the SC117 abliterated quant stays; vanilla stays for strict tool-boundary work | Maya's engine has no Qwen ablation; SC117 is the surgical-transplant pattern at its best (byte-identical experts) |
 
 The general "when to use what", compressed:

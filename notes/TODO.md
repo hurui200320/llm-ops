@@ -21,9 +21,6 @@
   + Also try https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF IQ3S with llamacpp? F16 ngram, f16 (default) kv cache with 512k context with vision and MTP, can overflow to RAM? Need test.
 + ISTA DASLab Qwen4 120B A4B (Flash)? If so, strata or maya?
   + Drop strata if it need to repack the GGUFs (like Qwen4 35B A3B)
-+ ISTA DASLab dsv41f 1214 deployed as `dsv41f1214-iq2xxs` (20261224; same architecture as 1017, re-quantized
-  weights - notes/deepseek/v41f1214.md). The 1017 lane stays for the user's comparison; once finished, retire it
-  (llama-swap entry, lane tree, optionally the ~248 GB shards - abiray's Engram is a hardlink).
 + ISTA DASLab dsv41f 1214 abiray's abliterated quant?
 + Mistral 5 Nano deployed. But need to find abliterations, or testing the ablation.
   + Has ablation support but might need heretic, see https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored then find a way to pack into maya-L format. Should first test if ablation is good enough (the `:ablation` alias is wired on the lane; the quality eval, including thinking-on refusals, is still open). Bad if: 在长思考时拒绝，或者在回答前半段“假装答应但给不出实质内容”

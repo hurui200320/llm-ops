@@ -234,8 +234,8 @@ with the macro **`docker-server-strata-rocm`** and the models appended at the en
 vanilla **`qwen3.8-flash-next-iq3s`**, SC117 **`qwen3.8-flash-next-sc117-iq3s`** and the maya
 uncensored **`dsv41f1017-iq2xxs-abiray`**. `${PORT}` is
 assigned in **model-ID order** (llama-swap sorts the IDs, not the file): the maya DeepSeek lanes
-sort first — vanilla `dsv41f1017-iq2xxs` keeps port 10001, the uncensored `dsv41f1017-iq2xxs-abiray`
-takes 10002 ([maya/README.md](../maya/README.md)) — and the two Qwen lanes are 10007/10008; those
+sort first — the uncensored `dsv41f1017-iq2xxs-abiray` takes 10001, vanilla `dsv41f1214-iq2xxs`
+10002 ([maya/README.md](../maya/README.md)) — and the two Qwen lanes are 10007/10008; those
 per-lane ports are internal to the proxy (clients use `:8080`). `CHAT_TEMPLATE_PATH` and the picture
 budget `VISION_TOKENS`/`VISION_MIN_TOKENS` are per model entry, not in the
 macro.
