@@ -466,6 +466,51 @@ models:
       idleConn: 90
 
 
+  # DeepSeek-V4.1-Flash 1214 IQ2_XXS: the same model architecture as the 1017 lane (identical deepseek41 geometry,
+  # tensor inventory, tokenizer, Engram table and vision tower - verified 2026-12-24), re-quantized by ISTA-DASLab
+  # with a different imatrix; its GGUF ships attn_output_a in the 3D per-group form, which pack_gguf.py normalizes.
+  # Same lane pattern as the 1017 lane above (per-lane /data tree, shards read in place from a read-only mount,
+  # PACK_BUILD=1 builds the tower and pack, lane-private config folder via CONFIG_SRC); the shards live on the
+  # expansion store /mnt/unenc-xfs2 (same 980 PRO NVMe). No DSpark drafter: the 1214 drafter GGUF was removed
+  # (--dspark defaults off and it measured slower on this host, notes/deepseek/v41f1017.md 20261025).
+  # The pack was built host-side once (its Engram side file trips the entrypoint's --shards count check:
+  # notes/deepseek/v41f1214.md). The 1017 lane stays alongside for comparison until retired.
+  "dsv41f1214-iq2xxs":
+    name: "DeepSeek V4.1-Flash 1214 ISTA-DAS 2.00 bpw"
+    description: "524288 ctx, maya-ds4, fixed kv cache quant, vision"
+    cmd: |
+      ${docker-server-maya-rocm}
+        -v /mnt/unenc-xfs/maya/dsv41f1214-iq2xxs:/data
+        -v /mnt/unenc-xfs2/models/maya/ISTA-DASLab-dsv41f1214:/data/model:ro
+        -v /mnt/unenc-xfs/llm-ops/deploy/maya/configs/dsv41f1214-iq2xxs:/repo-configs-ds4:ro
+        -e CONFIG_SRC=/repo-configs-ds4
+        -e PACK_BUILD=1
+        -e DS4_VISION_TOKENS=1140
+        ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
+    cmdStop: docker stop -t 120 ${MODEL_ID}
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    # Cold start ~25-40 s (the engine pre-fills its 36 GB store at load); llama-swap also bounds the
+    # graceful stop by this value, so -t 120 fits.
+    healthCheckTimeout: 600
+    concurrencyLimit: 20
+    # Declared, not probed: maya's /v1/models omits `owned_by` (same as the Strata lanes). Tools on:
+    # the server translates DeepSeek's DSML into OpenAI tool_calls and Anthropic tool_use (verified).
+    capabilities:
+      in: [text, image]
+      out: [text]
+      tools: true
+      context: 524288
+      disableAuto: true
+    timeouts:
+      connect: 30
+      keepalive: 30
+      # pp/tg are slow on this model (experts read from RAM/SSD); no header timeout
+      responseHeader: 0
+      tlsHandshake: 10
+      idleConn: 90
+
+
   # Abiray's uncensored re-quant of the same ISTA-DASLab GSQ-RCO IQ2_XXS set (the Engram shard is byte-identical
   # to the vanilla lane's - a hardlink on the host; only the weight tensors differ). The uncensoring is baked
   # into the weights, so there is no ablation filter here - every request runs the uncensored weights (the

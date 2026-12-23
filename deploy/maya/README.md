@@ -105,6 +105,13 @@ entrypoint builds whatever is missing into the writable data tree and then serve
 
 Without `PACK_BUILD=1` a missing pack or tower stops the start with the fix instead of the engine's load error.
 
+The 1214 lane's pack is built once host-side instead of through the entrypoint: the 1214 weight shards declare a
+5-shard split while its Engram side file carries the 6-of-6 layout metadata without the `general.architecture:
+deepseek41-engram` marker, so the entrypoint's all-files-as-`--shards` invocation fails (`6 of the 5 shards are
+here`). Build it with `pack_gguf.py --model /data/model --out /data/pack/maya-ds4 --vision /data/vision --engram
+/data/model/DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf --shards <the 5 weight shards>` in a one-off container
+([notes/deepseek/v41f1214.md](../../notes/deepseek/v41f1214.md)); with `ds4.txt` present the entrypoint only stats.
+
 The NemoChonk lane has no pack and no vision-tower build: its one-time setup extracts the tokenizer from shard 1,
 verifies the mmproj against the image's pinned manifest, downloads the refusal direction and writes the config
 (the SETUP pattern below; see "The NemoChonk lane"). The entrypoint does not self-provision those files - if
@@ -218,7 +225,8 @@ Per-start settings (context, expert cache…) live in the config; the dashboard 
 ### Configs from the repo (lanes)
 
 `deploy/maya/configs/` holds version-controlled configs for lanes, **one subfolder per lane** named after the
-llama-swap model id (`dsv41f1017-iq2xxs/`, `dsv41f1017-iq2xxs-abiray/`, `glm53f-iq2s/`, `nemochonk-nano-mxfp4/`),
+llama-swap model id (`dsv41f1017-iq2xxs/`, `dsv41f1214-iq2xxs/`, `dsv41f1017-iq2xxs-abiray/`, `glm53f-iq2s/`,
+`nemochonk-nano-mxfp4/`),
 each holding one `maya-*-hip.json`
 so the entrypoint's glob finds it. Each lane mounts **its own** folder read-only and points `CONFIG_SRC` at it (the
 llama-swap macro mounts none): the entrypoint serves the newest copied JSON, so a shared folder would let one
@@ -226,14 +234,16 @@ lane's config take over the other on its next restart. The entrypoint copies the
 **every** start, so the repo file is the declared state (the equivalent of the strata fork's `STRATA_SET` env)
 and dashboard edits last until the next lane restart. Never mount a repo config writable straight into
 `/data/config`: maya.py touches (and may rewrite) the config on every start, which would dirty the checkout. The
-DeepSeek lanes' configs are `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.json` (the vanilla ISTA-DASLab
-quant) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json` (Abiray's uncensored re-quant of the
-same set) - identical engine settings in both: 512k, `--ssd-cache 36
+DeepSeek lanes' configs are `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.json` (the 1017 vanilla ISTA-DASLab
+quant, kept for comparison), `configs/dsv41f1214-iq2xxs/maya-deepseek-2bpw-hip.json` (the 1214 post-train: the same
+architecture and tensor inventory, re-quantized weights; shards on the expansion store
+`/mnt/unenc-xfs2/models/maya/ISTA-DASLab-dsv41f1214`) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json`
+(Abiray's uncensored re-quant of the 1017 set) - identical engine settings in all three: 512k, `--ssd-cache 36
 --reserve-mib 1664 --suffix-draft 0`, env `DS4_INDEX_TC=1 DS4_ATTN_W_CACHE=0 DS4_CHUNK_GFX11=16384 DS4_RING_MB=128 DS4_HC_STREAM=1
 DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_KV_ONE=1 MAYA_DS4_FIN_FOLD=1
 MAYA_DS4_SLOT_KEEP=1 MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ
 (rationale, tuning arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203/20261206, the abiray
-lane: 20261112).
+lane: 20261112, the 1214 lane: [notes/deepseek/v41f1214.md](../../notes/deepseek/v41f1214.md)).
 
 The NemoChonk lane's config is `configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`: the 1.2.35 setup's own
 config (`maya.py --setup --backend hip --yes --no-start --model nemochonk-maya-l --model-dir /data --models-dir

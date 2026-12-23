@@ -44,7 +44,7 @@
   "installer": {
     "family": "deepseek",
     "quant": "DeepSeek-V4.1-Flash-1017",
-    "ds4_quant": "GSQ-RCO-IQ2_XXS (ISTA-DASLab 2.00bpw, packed with tools/ds4/pack_gguf.py from the read-only model mount)",
+    "ds4_quant": "GSQ-RCO-IQ2_XXS (ISTA-DASLab 2.00bpw 1017)",
     "model_dir": "/data/model",
     "written": "2026-11-04 (llm-ops; the entrypoint copies this config into /data/config at every start)"
   }
