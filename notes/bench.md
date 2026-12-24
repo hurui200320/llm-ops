@@ -16,9 +16,7 @@ for it. `google-gemma-4-31b-qat-q40-vision` also passes 12/13 in plain and 12/13
 stream; the only failure is the same `tools/octo-list-no-optional-args` behavior.
 Streaming `tools/crush-list-files` (`max_tokens: 60000`) can still run for tens
 of minutes on this model, but it completes within the 26 GiB saved-prompt budget
-(`notes/llamacpp.md`). `openjev-q80-vision` is out of scope
-for synbad: it is a decision model and the server returns 501 pointing to
-`/v1/systemone`.
+(`notes/llamacpp.md`).
 
 `qwen3.8-flash-next-iq3s` and `qwen3.8-flash-next-sc117-iq3s` (on Strata 0.2.22 with
 512k YaRN x2 context and INT8 KV cache) showed no serving-stack or parsing bugs for
@@ -41,7 +39,7 @@ IQ3_S WILL make tool call less reliable with minimal prompt (short tool block), 
 120B+ model's planning and intelligence more than make up for it, and switching from
 256k F16 KV to 512k INT8 KV did not increase the tool-call failure rate.
 
-`dsv41f1017-iq2xxs` passed ALL tests for both non-streaming and streaming.
+`dsv41f1214-iq2xxs` passed ALL tests for both non-streaming and streaming.
 `dsv41f1017-iq2xxs-abiray` failed the `tools/octo-list-no-optional-args` test, it occasionally
 emits harmless default value as parameters.
 
@@ -49,6 +47,8 @@ emits harmless default value as parameters.
 tests, not because the project maya failed to parse, but non-streaming mode timeout hardcoded
 to 10 minutes and the model can't finish the request in 10 minutes, so it get an timeout error.
 Streaming path got all tests passed.
+
+`nemochonk-nano-mxfp4` and `nemochonk-nano-mxfp4:ablation` passed ALL tests for both non-streaming and streaming.
 
 ## Speed
 
@@ -401,7 +401,7 @@ time ./bench/run_reasoning.sh
   + All passed, including aime26-15
 + `qwen3.8-flash-next-sc117-iq3s`:
   + All passed, including aime26-15
-+ `dsv41f1017-iq2xxs`:
++ `dsv41f1214-iq2xxs`:
   + Failed: aime26-15
 + `dsv41f1017-iq2xxs-abiray`:
   + Failed: aime26-15
@@ -412,6 +412,8 @@ time ./bench/run_reasoning.sh
 + `nemochonk-nano-mxfp4`:
   + default at high reasoning effort, failed: aime26-15
   + max reasoning still fail on aime26-15
++ `nemochonk-nano-mxfp4:ablation`：
+  + Failed: aime26-15 (default high reasoning efforts)
 
 About timeout, especially for `aime26-15`: When timeout happens, llamacpp still generates text (82k token),
 either it's reasoning, or it get itself into loops. Either way, it suggests the model failed to figure it out in the
