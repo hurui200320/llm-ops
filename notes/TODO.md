@@ -11,7 +11,7 @@
   after eval failures (observed with `openjev-q80-vision`, 0/13 and the 501
   decision-model error). Check synbad's exit-code semantics and make the wrapper
   detect failures.
-+ Bench GLM with ablation alias? Also remove the derisked lane bench result
++ Bench GLM with ablation alias?
   + speed, tool call, reasoning, coding
 + Qwen4 35B A3B on maya? Model: unsloth Q8_K_XL, ngram Q8_0 and kv cache f16, 512K context with vision and MTP
   + Maya 1.2.6+ clears the old blockers except KV: multi-GPU layer split (#1595), GPU pictures (#1586), an
