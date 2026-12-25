@@ -79,6 +79,12 @@ shutil.move(str(next(pathlib.Path('_unpack').iterdir())), 'llama.cpp')"; \
 # switches it to explicit AVX/AVX2/FMA/F16C/BMI2 (the same switch upstream's Windows HIP package build passes).
 # Without it, an image built on an AVX-512-capable builder SIGILLs in ggml_cpu_init on AVX2-only hosts at the
 # first model load (notes/maya.md 20261104). The assertion below pins this at build time.
+# Warning suppression: maya's HIP/C++ sources emit ~3,300 warnings (mostly -Wunused-value from ignored hipError_t
+# return values), ~24,000 log lines with clang's note/caret context. BuildKit clips a plain-progress layer log at
+# 2 MiB and freezes further progress output ("output clipped, log limit 2MiB reached"), which happens ~5 minutes
+# into the ~35-minute engine compile and makes the GitHub Actions log look hung. The four noisiest warning classes
+# cover 97 % of them; silencing them keeps the step under the cap so CI logs stay live. Diagnostics only, no
+# codegen change.
 RUN set -eux; \
     cd /opt/maya; \
     clang="$(hipconfig -l)/clang++"; \
@@ -92,6 +98,8 @@ RUN set -eux; \
         -DMAYA_PORTABLE=ON \
         -DCMAKE_HIP_ARCHITECTURES="${HIP_ARCH}" \
         -DQ4_HIP_ARCHITECTURES="${HIP_ARCH}" \
+        -DCMAKE_HIP_FLAGS="-Wno-unused-value -Wno-sign-compare -Wno-unused-result -Wno-unused-parameter" \
+        -DCMAKE_CXX_FLAGS="-Wno-unused-value -Wno-sign-compare -Wno-unused-result -Wno-unused-parameter" \
         -DCMAKE_HIP_COMPILER="$clang" -DCMAKE_PREFIX_PATH=/opt/rocm \
         -DMAYA_GGML_DIR=/opt/maya/third_party/llama.cpp; \
     for target in $(printf '%s' "$ENGINES" | tr ',' ' '); do \
