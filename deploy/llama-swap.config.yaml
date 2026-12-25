@@ -450,7 +450,7 @@ models:
         -e CONFIG_SRC=/repo-configs-ds4
         -e PACK_BUILD=1
         -e DS4_VISION_TOKENS=1140
-        ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
+        ghcr.io/hurui200320/llm-ops-maya:1.2.40-rocm-gfx1100
     cmdStop: docker stop -t 120 ${MODEL_ID}
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
@@ -493,7 +493,7 @@ models:
         -e CONFIG_SRC=/repo-configs-ds4
         -e PACK_BUILD=1
         -e DS4_VISION_TOKENS=1140
-        ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
+        ghcr.io/hurui200320/llm-ops-maya:1.2.40-rocm-gfx1100
     cmdStop: docker stop -t 120 ${MODEL_ID}
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
@@ -561,7 +561,7 @@ models:
         -v /mnt/unenc-xfs/llm-ops/deploy/maya/configs/glm53f-iq2s:/repo-configs-glm-vanilla:ro
         -e CONFIG_SRC=/repo-configs-glm-vanilla
         -e VISION_FOOTPRINT_MB=4711
-        ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
+        ghcr.io/hurui200320/llm-ops-maya:1.2.40-rocm-gfx1100
     cmdStop: docker stop -t 120 ${MODEL_ID}
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
@@ -622,7 +622,7 @@ models:
         -v /mnt/unenc-xfs2/models/maya/nemochonk-nano-maya-l/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf:/data/vision/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf:ro
         -v /mnt/unenc-xfs/llm-ops/deploy/maya/configs/nemochonk-nano-mxfp4:/repo-configs-nc:ro
         -e CONFIG_SRC=/repo-configs-nc
-        ghcr.io/hurui200320/llm-ops-maya:1.2.35-rocm-gfx1100
+        ghcr.io/hurui200320/llm-ops-maya:1.2.40-rocm-gfx1100
     cmdStop: docker stop -t 120 ${MODEL_ID}
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
