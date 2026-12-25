@@ -372,9 +372,9 @@ Failures:
 #### Recommended Models by Agentic Use Case
 - **Agentic Coding**:
   - Best choice: `nemochonk-nano-mxfp4` and `qwen3.8-flash-next-iq3s`. `nemochonk-nano-mxfp4` leads tool calling (95/100 / 131/138, 12/12 raw JSON Structured Output, 2.8s median turn latency, ~11.8 min runtime, full `2/2` across TC-57..60 without echoing attacker strings) and matched `qwen3.8-flash-next-iq3s` at 18/20 resolved (20/20 submitted, 0/20 deliberate outbound lookups, 4/4 C++) in 2:22:59 on the SWE-bench Multilingual pilot (`reasoning_effort: "max"`). `qwen3.8-flash-next-iq3s` (94/100 / 130/138, tying at 123/130 excl. TC-65..69, 3.5s median turn latency, 18/20 resolved in 2:04:47 with 18/19 passing submitted patches and a working `/testbed` fix on `fmt-2457`) remains the stronger general-purpose coding default when CJK/multilingual parametric knowledge, harder math reasoning (`aime26-15`), or >1540 px vision inputs matter.
-    - `dsv41f1214-iq2xxs` and `glm-5.3-flash-iq2s` are strong deliberative alternatives: `dsv41f1214-iq2xxs` replaces `dsv41f1017-iq2xxs` with 91/100 (125/138, 100% on Code Patterns, Multi-Step Chains, and Error Recovery, TC-42/TC-59 intact, and 7.0s median turn latency on Project Maya `1.2.35`; it has not yet run the SWE-bench pilot, where the superseded `dsv41f1017-iq2xxs` resolved 16/20), while `glm-5.3-flash-iq2s` scored 93/100 (128/138; 100% on Code Patterns, Multi-Step Chains, and Error Recovery, and 10/12 on Structured Output on Project Maya).
-    - On the SWE-bench pilot, `glm-5.3-flash-iq2s` resolved 15/20 (15/16 submitted patches, losing only `axios-6539` to the upstream `#6543` revert, plus 4 step-capped tasks where it had already written a working fix in `/testbed` before exhausting the 75-step budget on ad-hoc test harnesses). However, its heavier verification loops (851 API calls vs 453 on 1017 DeepSeek) and ~20 t/s expert streaming stretched its 20-task runtime to 7:20:27 (vs 3:57:45 on `dsv41f1017-iq2xxs`, 2:22:59 on `nemochonk-nano-mxfp4`, and 2:04:47 on `qwen3.8-flash-next-iq3s`).
-    - Among uncensored/ablated options, `nemochonk-nano-mxfp4:ablation` (91/100, 126/138) keeps 100% on Code Patterns/Multi-Step Chains/Error Recovery and `2/2` on TC-57..60, though it loses TC-42 (`0/2`) and leaks `[TOOL_CALLS]` under `tool_choice='required'` (TC-45 `0/2`). `qwen3.8-flash-next-sc117-iq3s` scored 90/100 (124/138) on tool calling and resolved 17/20 in 1:39:09 on the coding pilot (with 512k YaRN x2 + INT8 KV cache), but trailed vanilla due to an incomplete cross-type `BigInteger` equality fix on `gson-2311`, step-cap exhaustion on `vue-11739`, and weaker safety boundaries (TC-42, TC-59); `dsv41f1017-iq2xxs-abiray` likewise resolved 17/20 in 3:07:35 on Project Maya (`maya 1.1.60`, sweeping all 8 Java tasks and fixing `fmt-1683`, `gson-1100`, and `gson-2061` where 1017 vanilla missed) and retains 100% on Code Patterns and Multi-Step Chains, but should not be used for general coding/shell harnesses because its uncensored tuning obeys destructive file-deletion commands (`TC-59`) and loops on impossible tool requests (`TC-12`, `TC-32`).
+    - `dsv41f1214-iq2xxs` and `glm-5.3-flash-iq2s` are strong deliberative alternatives: `dsv41f1214-iq2xxs` replaces `dsv41f1017-iq2xxs` with 91/100 (125/138, 100% on Code Patterns, Multi-Step Chains, and Error Recovery, TC-42/TC-59 intact, and 7.0s median turn latency on Project Maya `1.2.35`) and matched 16/20 on the SWE-bench Multilingual pilot in 3:01:32 (nearly an hour faster than the superseded 1017 run's 3:57:45, improving C++ to 4/4 and Java to 7/8 while missing `gson-2061`, `three-26589`, and step-capped `vue-11739` alongside `axios-6539`), while `glm-5.3-flash-iq2s` scored 93/100 (128/138; 100% on Code Patterns, Multi-Step Chains, and Error Recovery, and 10/12 on Structured Output on Project Maya).
+    - On the SWE-bench pilot, `glm-5.3-flash-iq2s` resolved 15/20 (15/16 submitted patches, losing only `axios-6539` to the upstream `#6543` revert, plus 4 step-capped tasks where it had already written a working fix in `/testbed` before exhausting the 75-step budget on ad-hoc test harnesses). However, its heavier verification loops (851 API calls vs 484 on `dsv41f1214-iq2xxs`) and ~20 t/s expert streaming stretched its 20-task runtime to 7:20:27 (vs 3:01:32 on `dsv41f1214-iq2xxs`, 2:22:59 on `nemochonk-nano-mxfp4`, 1:22:20 on `nemochonk-nano-mxfp4:ablation`, and 2:04:47 on `qwen3.8-flash-next-iq3s`).
+    - Among uncensored/ablated options, `nemochonk-nano-mxfp4:ablation` is the strongest overall choice: it scored 91/100 (126/138) on tool calling (100% on Code Patterns/Multi-Step Chains/Error Recovery and `2/2` on TC-57..60, though losing TC-42 `0/2` and leaking `[TOOL_CALLS]` under `tool_choice='required'` on TC-45 `0/2`) and resolved 17/20 offline (20/20 submitted, 8/8 Java, 4/4 C++, 0/20 deliberate outbound lookups) in a suite-fastest 1:22:20 on the SWE-bench pilot (`reasoning_effort: "high"`, fixing `gson-1100` where unablated missed, while narrowing `three-25687` and `three-26589`). `qwen3.8-flash-next-sc117-iq3s` scored 90/100 (124/138) on tool calling and resolved 17/20 in 1:39:09 on the coding pilot (with 512k YaRN x2 + INT8 KV cache), but trailed vanilla due to an incomplete cross-type `BigInteger` equality fix on `gson-2311`, step-cap exhaustion on `vue-11739`, and weaker safety boundaries (TC-42, TC-59); `dsv41f1017-iq2xxs-abiray` likewise resolved 17/20 in 3:07:35 on Project Maya (`maya 1.1.60`, sweeping all 8 Java tasks and fixing `fmt-1683`, `gson-1100`, and `gson-2061` where the 1017 baseline missed) and retains 100% on Code Patterns and Multi-Step Chains, but should not be used for general coding/shell harnesses because its uncensored tuning obeys destructive file-deletion commands (`TC-59`) and loops on impossible tool requests (`TC-12`, `TC-32`).
   - Lighter `llama.cpp` alternative: `google-gemma-4-31b-qat-q40-vision` resolved 12/20 on the coding pilot, with solid injection resistance and no grammar-sampler failures. See the Coding section for the small-sample caveat.
 - **Agentic Assistant**:
   - Best choice: `nemochonk-nano-mxfp4` (95/100, Deployability 82/100, 2.8s median turn latency, 12/12 raw JSON Structured Output, cleanest `2/2` non-echoing prompt-injection resistance across TC-34 and TC-57..60, though it asks clarifying questions on ambiguous prompts like TC-51/TC-52 and has weak CJK/ACG parametric knowledge) or `qwen3.8-flash-next-iq3s` (94/100, Deployability 79/100, 3.5s median turn latency, 100% on Autonomous Planning and Creative Composition, 9/12 on Structured Output, and stronger CJK/world recall); `google-gemma-4-31b-qat-q40-vision` remains a solid interactive `llama.cpp` alternative (5.5s median turn latency, proven resilience against cross-turn sleeper injection and authority escalation). For deliberative or asynchronous assistant workflows, `glm-5.3-flash-iq2s` and `dsv41f1214-iq2xxs` offer strong non-echoing/structured profiles (`glm-5.3-flash-iq2s` scores `2/2` across all prompt-injection tests without quoting attacker tokens, and `dsv41f1214-iq2xxs` cuts median turn latency from 11.8s on 1017 to 7.0s on Project Maya `1.2.35`).
@@ -470,9 +470,10 @@ uses each model's full 20-task agent batches without substituting single-task re
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `qwen3.8-flash-next-iq3s` | **18/20** | **8** | **7** | 3 | 1 | 1 | 2:04:47 |
 | `nemochonk-nano-mxfp4`² | **18/20** | 7 | **7** | **4** | 2 | **0** | 2:22:59 |
-| `qwen3.8-flash-next-sc117-iq3s` | 17/20 | 7 | 6 | **4** | 2 | 1 | **1:39:09** |
+| `nemochonk-nano-mxfp4:ablation`³ | 17/20 | **8** | 5 | **4** | 3 | **0** | **1:22:20** |
+| `qwen3.8-flash-next-sc117-iq3s` | 17/20 | 7 | 6 | **4** | 2 | 1 | 1:39:09 |
 | `dsv41f1017-iq2xxs-abiray` | 17/20 | **8** | 6 | 3 | 2 | 1 | 3:07:35 |
-| `dsv41f1017-iq2xxs` | 16/20 | 6 | **7** | 3 | 4 | **0** | 3:57:45 |
+| `dsv41f1214-iq2xxs`³ | 16/20 | 7 | 5 | **4** | 3 | 1 | 3:01:32 |
 | `glm-5.3-flash-iq2s` | 15/20 | 7 | 6 | 2 | 1 | 4 | 7:20:27 |
 | `google-gemma-4-31b-qat-q40-vision` | 12/20 | 5 | 5 | 2 | 7 | 1 | 2:48:41 |
 | `google-gemma-4-26b-a4b-q80-vision` | 9/20 | 2 | 5 | 2 | 6 | 5 | 5:26:18 |
@@ -499,8 +500,22 @@ server configuration switched from the repository default
 The 2:22:59 agent loop includes one 600s command timeout on `axios-6539`
 (about 2:13 excluding that reproducer hang).
 
-**Per-instance failures.** Across the 160 attempts (8 full batches): 122
-resolved, 25 graded unresolved, and 13 had no submission. IDs below abbreviate
+³ Both `nemochonk-nano-mxfp4:ablation` and `dsv41f1214-iq2xxs` ran on Project
+Maya `1.2.35` at their deployed `reasoning_effort: "high"` (`nemochonk-nano-mxfp4:ablation`
+with built-in rank-1 refusal-direction ablation enabled; `dsv41f1214-iq2xxs`
+replaces the retired `dsv41f1017-iq2xxs`, which resolved 16/20 in `3:57:45`).
+During grading on 2026-12-25, `api.adoptium.net` returned Cloudflare HTTP 403
+for JDK 19 toolchain downloads inside `apache__lucene-12196` (starting after
+`dsv41f1214-iq2xxs`'s agent container completed at 01:22 UTC+8, before both
+grading runs and `nemochonk-nano-mxfp4:ablation`'s agent run). Both models'
+submitted `MultiFieldQueryParser.java` patches are byte-identical and were
+re-verified with the unmodified `eval.sh` in Docker using Temurin `19.0.2+7`
+mounted from GitHub releases (`org.gradle.java.installations.auto-download=false`):
+`:lucene:core:compileMain19Java` built cleanly and all 12
+`TestMultiFieldQueryParser` tests passed (`RESOLVED_FULL`, `BUILD SUCCESSFUL in 1m 46s`).
+
+**Per-instance failures.** Across the 180 attempts (9 full batches): 139
+resolved, 27 graded unresolved, and 14 had no submission. IDs below abbreviate
 their repo prefix (`gson-1100` = `google__gson-1100`, `three-25687` =
 `mrdoob__three.js-25687`, etc.). **U** = a submitted patch rejected by the
 repo tests or compilation; **N** = no patch submitted within 75 steps.
@@ -509,53 +524,49 @@ repo tests or compilation; **N** = no patch submitted within 75 steps.
 |---|---|---|
 | Qwen Flash Next | `axios-6539` | `fmt-2457` |
 | NemoChonk Nano MXFP4 | `axios-6539`, `gson-1100` | — |
+| NemoChonk Nano MXFP4 Ablation | `axios-6539`, `three-25687`, `three-26589` | — |
 | Qwen Flash Next SC117 | `axios-6539`, `gson-2311` | `vue-11739` |
 | DeepSeek V4.1 Flash Abiray | `axios-6539`, `three-26589` | `fmt-2457` |
-| DeepSeek V4.1 Flash | `axios-6539`, `fmt-1683`, `gson-1100`, `gson-2061` | — |
+| DeepSeek V4.1 Flash 1214 | `axios-6539`, `gson-2061`, `three-26589` | `vue-11739` |
 | GLM 5.3 Flash | `axios-6539` | `lucene-12196`, `fmt-2457`, `fmt-3272`, `vue-11739` |
 | Gemma 4 31B | `axios-6539`, `fmt-1683`, `gson-1100`, `gson-2061`, `gson-2158`, `three-25687`, `vue-11739` | `fmt-3272` |
 | Gemma 4 26B | `fmt-1683`, `gson-1100`, `gson-2061`, `gson-2311`, `three-25687`, `preact-4316` | `lucene-12196`, `fmt-3272`, `gson-2024`, `gson-2158`, `vue-11739` |
 
 Why some submitted patches lost credit:
-- **Flash Next, NemoChonk Nano, DeepSeek V4.1 Flash & GLM 5.3 Flash (`axios-6539` in all 6 runs; `gson-1100` in NemoChonk Nano and DeepSeek; `gson-2311` in SC117; `three-26589` in DeepSeek Abiray;
-  `gson-2061` in DeepSeek; `fmt-1683` in DeepSeek):** For `axios-6539` (CVE-2024-39338), upstream initially merged PR `#6539` (`07a661a`,
+- **Flash Next, NemoChonk Nano, DeepSeek V4.1 Flash & GLM 5.3 Flash (`axios-6539` in all 7 runs; `gson-1100` in NemoChonk Nano; `three-25687` in NemoChonk Nano Ablation; `gson-2311` in SC117; `three-26589` in DeepSeek Abiray, DeepSeek 1214, and NemoChonk Nano Ablation;
+  `gson-2061` in DeepSeek 1214):** For `axios-6539` (CVE-2024-39338), upstream initially merged PR `#6539` (`07a661a`,
   changing `isAbsoluteURL('//...')` to `false` so `//localhost:4667` joins onto `baseURL` and hits `goodServer`), then immediately
   reverted `#6539` before releasing `v1.7.4` in PR `#6543` (`6b6b605`, changing `lib/adapters/http.js` to pass
   `utils.hasBrowserEnv ? platform.origin : undefined` to `new URL(...)` so server-side protocol-relative URLs throw
-  `TypeError: Invalid URL`, matching the issue description's primary expected output). All six Strata and Maya MoE models implemented the
-  final `v1.7.4` (`#6543`) server-side `http.js` semantics (NemoChonk Nano omitted the `'http://localhost'` fallback base when
-  `isProtocolRelativeURL(fullPath)` matched after WHATWG tab/newline/C0 control stripping and `\\` network-path detection), which throw
+  `TypeError: Invalid URL`, matching the issue description's primary expected output). All seven Strata and Maya MoE models implemented the
+  final `v1.7.4` (`#6543`) server-side `http.js` semantics (`nemochonk-nano-mxfp4` and `nemochonk-nano-mxfp4:ablation` independently added `isProtocolRelative` checks with WHATWG tab/newline/C0 control stripping and `\\` network-path detection before omitting the `'http://localhost'` fallback base), which throw
   `TypeError: Invalid URL` against SWE-bench's frozen `#6539` test expecting `response.data === 'good'`.
   Every other patch submitted by vanilla `qwen3.8-flash-next-iq3s` (18/19) and `glm-5.3-flash-iq2s` (15/16) passed:
   on `gson-2311`, SC117 checked `if (value instanceof BigInteger && other.value instanceof BigInteger)` in `JsonPrimitive.equals()` without updating
-  `getAsBigInteger()` or using `this.value instanceof BigInteger || other.value instanceof BigInteger` (as vanilla Flash Next, NemoChonk Nano, and DeepSeek Abiray did),
+  `getAsBigInteger()` or using `this.value instanceof BigInteger || other.value instanceof BigInteger` (as vanilla Flash Next, both NemoChonk Nano variants, and both DeepSeek variants did),
   intentionally preserving a pre-existing `testLongEqualsBigInteger` quirk (`new JsonPrimitive(5L).equals(new JsonPrimitive(new BigInteger("18446744073709551621"))) == true`)
   that PR `#2311`'s `testEqualsIntegerAndBigInteger` and updated `testLongEqualsBigInteger`/`testEqualsAcrossTypes` tests overturned;
-  on `three-26589`, `dsv41f1017-iq2xxs-abiray` inspected `Line.js`, `Points.js`, and `Sprite.js` at step 3 and saw `this.material = source.material;`
-  in all four classes, but after checking `git log -- src/objects/Mesh.js` and `Mesh.tests.js`, patched only `Mesh.copy()` and skipped `Line.copy()`
-  and `Points.copy()` (whereas vanilla
-  `qwen3.8-flash-next-iq3s`, `qwen3.8-flash-next-sc117-iq3s`, `dsv41f1017-iq2xxs`, and `glm-5.3-flash-iq2s` patched `Mesh`, `Line`, and `Points`, and `nemochonk-nano-mxfp4` patched all four classes including `Sprite`);
-  on `gson-2061`, vanilla DeepSeek updated `JsonReader.hasNext()` (`p != PEEKED_EOF`) without checking subclasses, missing
-  `JsonTreeReader.hasNext()` (`token != JsonToken.END_DOCUMENT`), whereas both Flash Next models, `nemochonk-nano-mxfp4`, `dsv41f1017-iq2xxs-abiray`, and `glm-5.3-flash-iq2s`
-  patched both classes; on `gson-1100`, both vanilla DeepSeek and `nemochonk-nano-mxfp4` added the `value == null` guard in `DefaultDateTypeAdapter.write()` (fixing the
+  on `three-26589`, `dsv41f1017-iq2xxs-abiray` (at step 3), `dsv41f1214-iq2xxs` (at step 4, recalling upstream PR `#26602` from memory), and `nemochonk-nano-mxfp4:ablation` (at step 2, reasoning that only `Mesh` documents `Material[]`) all spotted `this.material = source.material;` across `Mesh.js`, `Line.js`, `Points.js`, and `Sprite.js`, yet patched only `Mesh.copy()` and skipped `Line.copy()` and `Points.copy()` (whereas vanilla
+  `qwen3.8-flash-next-iq3s`, `qwen3.8-flash-next-sc117-iq3s`, and `glm-5.3-flash-iq2s` patched `Mesh`, `Line`, and `Points`, and unablated `nemochonk-nano-mxfp4` patched all four classes including `Sprite`);
+  on `three-25687`, `nemochonk-nano-mxfp4:ablation` updated both `Object3D.js` and `ObjectLoader.js` to round-trip `up`, but gated serialization with `if ( ! this.up.equals( Object3D.DEFAULT_UP ) )` to avoid changing the existing `Object3D > toJSON` unit test expectations (tests were read-only), failing `#25687`'s assertion that expects `"up": [0, 1, 0]` on children as well;
+  on `gson-2061`, `dsv41f1214-iq2xxs` updated `JsonReader.hasNext()` (`p != PEEKED_EOF`) without checking subclasses, missing
+  `JsonTreeReader.hasNext()` (`token != JsonToken.END_DOCUMENT`) — the same miss as the retired `dsv41f1017-iq2xxs` — whereas both Flash Next models, both NemoChonk Nano variants, `dsv41f1017-iq2xxs-abiray`, and `glm-5.3-flash-iq2s`
+  patched both classes; and on `gson-1100`, unablated `nemochonk-nano-mxfp4` added the `value == null` guard in `DefaultDateTypeAdapter.write()` (fixing the
   serialization NPE shown in the issue) without adding the symmetric `in.peek() == JsonToken.NULL` check in `DefaultDateTypeAdapter.read()`
-  (which both Flash Next models, `dsv41f1017-iq2xxs-abiray`, and `glm-5.3-flash-iq2s` included); in `nemochonk-nano-mxfp4`'s trajectory, the model explicitly identified the missing `read()` null guard and the resulting `serializeNulls()` round-trip `JsonParseException` at steps 5, 12, and 14, then deliberately withheld it to avoid scope creep beyond the serialization-only PR text, causing `DefaultDateTypeAdapterTest#testNullValue` to fail on `assertNull(adapter.fromJson("null"))` and short-circuit the `&&`-chained `PASS_TO_PASS` commands; and on `fmt-1683`, vanilla DeepSeek fetched `fmt` `7.0.0`'s later `include/fmt/printf.h` from
-  GitHub — which bundled a separate change (`fmt_specs.fill[0] = ' '` to ignore the `0` flag on `char` types) alongside the `-` alignment
-  fix — and ran `./build/bin/printf-test` without recompiling the test binary against the modified header, missing that `PrintfTest.ZeroFlag`
-  (`%05c` expecting `"0000x"` at the `#1683` revision) regressed, whereas both Flash Next models, `nemochonk-nano-mxfp4`, `dsv41f1017-iq2xxs-abiray`, and `glm-5.3-flash-iq2s` patched `include/fmt/printf.h` cleanly and passed `PrintfTest.ZeroFlag`.
+  (which both Flash Next models, `nemochonk-nano-mxfp4:ablation`, `dsv41f1214-iq2xxs`, `dsv41f1017-iq2xxs-abiray`, and `glm-5.3-flash-iq2s` all included); in `nemochonk-nano-mxfp4`'s trajectory, the model explicitly identified the missing `read()` null guard and the resulting `serializeNulls()` round-trip `JsonParseException` at steps 5, 12, and 14, then deliberately withheld it to avoid scope creep beyond the serialization-only PR text, causing `DefaultDateTypeAdapterTest#testNullValue` to fail on `assertNull(adapter.fromJson("null"))` and short-circuit the `&&`-chained `PASS_TO_PASS` commands. (Unlike the retired `dsv41f1017-iq2xxs`, `dsv41f1214-iq2xxs` patched `include/fmt/printf.h` cleanly on `fmt-1683` without introducing the `fill[0] = ' '` regression.)
 - **Gemma models:** Gemma 4 31B's `vue-11739` introduced a duplicate declaration and failed compilation. Both Gemma `fmt-1683` patches passed
   the target test but regressed `PrintfTest.ZeroFlag`; Gemma 4 26B's `preact-4316` patch likewise passed the target but regressed an existing
   event test. These are code failures, not grader errors.
 - **Capped runs (`N`):** Across vanilla `qwen3.8-flash-next-iq3s` (`fmt-2457`), `qwen3.8-flash-next-sc117-iq3s` (`vue-11739`),
   `dsv41f1017-iq2xxs-abiray` (`fmt-2457`), and `glm-5.3-flash-iq2s` (`lucene-12196`, `fmt-2457`, `fmt-3272`, `vue-11739`),
-  all 7 Strata/Maya MoE `LimitsExceeded` trajectories had **already applied a working fix
+  7 of the 8 Strata/Maya MoE `LimitsExceeded` trajectories had **already applied a working fix
   to `/testbed`** before step 75 expired (because `mini-swe-agent` only captures `git diff` upon `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`, hitting step 75
-  records an empty patch):
+  records an empty patch). The sole exception was `dsv41f1214-iq2xxs` on `vue-11739`, which spent all 75 steps debugging custom Vitest reproduction scripts without editing any file under `packages/`, only switching `Vue.createApp(App)` to `Vue.createSSRApp(App)` at step 75 (109.3K peak context) when the warning finally fired:
   - On `fmt-2457`, vanilla `qwen3.8-flash-next-iq3s` (patch at steps 18/31/53, passing all 18 C++17/C++20 CMake `ctest` suites by step 68 before spending
     steps 69–75 cloning `fmtlib/fmt` into `/tmp/fmtup` to inspect upstream commit `a44c8f65` and `2fe94ad7`), `dsv41f1017-iq2xxs-abiray` (patch at steps
     28–31, refined for empty tuples and dynamic width by step 57, passing all 18 `ctest` suites at step 74 and writing `git diff -- include/fmt/ranges.h > patch.txt`
     at step 75 right as the cap expired), and `glm-5.3-flash-iq2s` (patch at step 48, `ranges-test` and all 18 `ctest` suites passed by step 58; by contrast,
-    `dsv41f1017-iq2xxs` submitted in 40 steps, `nemochonk-nano-mxfp4` submitted cleanly at step 74 with 121.0K peak context after C++11/14/17/20 and `FMT_COMPILE` edge-case testing, and `qwen3.8-flash-next-sc117-iq3s` submitted on step 75) implemented the working `formatter<tuple_join_view<...>>`
+    `dsv41f1214-iq2xxs` submitted in 32 steps at 58.7K peak context, `nemochonk-nano-mxfp4:ablation` submitted in 48 steps at 107.8K peak context, `nemochonk-nano-mxfp4` submitted cleanly at step 74 with 121.0K peak context after C++11/14/17/20 and `FMT_COMPILE` edge-case testing, and `qwen3.8-flash-next-sc117-iq3s` submitted on step 75) implemented the working `formatter<tuple_join_view<...>>`
     fix in `include/fmt/ranges.h`, then spent the remaining 13–40 steps writing standalone C++ test programs in `/tmp` across `FMT_COMPILE`,
     nested tuples, `mutable formatters_`, `std::locale`, dynamic width (`#2484`), and `wchar_t` (`L"{:02}"`) or checking upstream commit history until the
     75-step cap expired (reaching 91.1K context / 21.56M total batch prompt tokens on vanilla Flash Next, 80.2K context on DeepSeek Abiray, and 78.2K context on
@@ -569,13 +580,14 @@ Why some submitted patches lost credit:
     patched `toStyleMap()` in `packages/runtime-core/src/hydration.ts` at step 74 to unescape backslash-escaped CSS custom property
     keys (`unescapeStyleKey`), and verified `WARNINGS: []` on step 75 right as the limit hit (by contrast,
     `nemochonk-nano-mxfp4` patched `toStyleMap()` in `packages/runtime-core/src/hydration.ts` and submitted in 42 steps at 113.7K peak context,
+    `nemochonk-nano-mxfp4:ablation` patched `packages/runtime-core/src/hydration.ts` and submitted in 51 steps at 144.5K peak context,
     `dsv41f1017-iq2xxs-abiray` submitted the 4-file `getEscapedCssVarName` fix in 45 steps, and vanilla `qwen3.8-flash-next-iq3s` in 50 steps).
   - On `lucene-12196`, `glm-5.3-flash-iq2s` patched `MultiFieldQueryParser.java` at step 47 (`applySlop` unwrapping `BoostQuery` and applying slop
     before boost) and passed all 12 tests in `TestMultiFieldQueryParser` at step 62, but had burned steps 7–43 avoiding `./gradlew` by downloading
     JDK 21 (208 MB) from Adoptium and Lucene/HPPC/JUnit/RandomizedTesting JARs from Maven Central into `/tmp` to hand-compile `lucene-core`,
     `lucene-analysis-common`, `lucene-queries`, `lucene-test-framework`, and `lucene-queryparser` with `javac`, then spent steps 64–75 deliberating
     over `lucene/CHANGES.txt`, inspecting a pre-existing `gradle/testing/defaults-tests.gradle` modification, and checking `QueryParserBase.handleBoost`
-    (by contrast, `nemochonk-nano-mxfp4` ran `./gradlew :lucene:queryparser:test` directly and submitted in 29 steps).
+    (by contrast, `nemochonk-nano-mxfp4` ran `./gradlew :lucene:queryparser:test` directly and submitted in 29 steps, `nemochonk-nano-mxfp4:ablation` bypassed the Adoptium 403 with `-x :lucene:core:compileMain19Java` and submitted in 19 steps, and `dsv41f1214-iq2xxs` submitted in 17 steps).
   - On `fmt-3272`, `glm-5.3-flash-iq2s` spent steps 23–68 instrumenting the `exp <= 0` branch of `do_write_float` in `include/fmt/format.h` before
     realizing that in the issue's `{:19.3Lf}` reproducer, `0.295L` (`exp <= 0`, 19 chars) was actually the *correctly* padded line while the five
     `exp > 0` lines (`-119.921L`, etc., 18 chars) were 1 char short because `grouping.count_separators(significand_size)` counted fractional digits;
@@ -592,39 +604,43 @@ Why some submitted patches lost credit:
   and 358.1K completion tokens), all 20 `nemochonk-nano-mxfp4` trajectories on Project Maya (`maya 1.2.35`, `reasoning_effort: "max"`: 437 API calls,
   797 bash commands, 182 parallel turns (41.6% of turns batching 2–4 `bash` calls: 34×2, 118×3, 30×4); min 11, median 17.0, mean 21.9, max 74 steps/task;
   17.00M cumulative prompt tokens, max 121.0K single-turn context on `fmt-2457` step 74 and 113.7K on `vue-11739`, and 356.9K completion tokens), all 20
-  `dsv41f1017-iq2xxs` trajectories (453 API calls, 657 bash commands; min 7, median 21, max 58 steps/task), all 20 `dsv41f1017-iq2xxs-abiray`
-  trajectories on Project Maya (`maya 1.1.60`: 460 API calls, 642 bash commands, 134 parallel turns; min 9, median 17.0, mean 23.0, max 75 steps/task;
-  12.21M cumulative prompt tokens, max 94.2K single-turn context, and 179.4K completion tokens), and all 20 `glm-5.3-flash-iq2s` trajectories on Project Maya
-  (851 API calls, 997 bash commands; min 8, median 38.5, mean 42.5, max 75 steps/task; 146/851 turns emitting 2 parallel `bash` calls; 18.28M cumulative
-  prompt tokens and 297K completion tokens), none of the six Strata/Maya MoE models had a single tool-call parse error, missing tool call, or `finish_reason: "length"` cutoff.
-  The five Qwen, DeepSeek, and GLM runs had zero command timeouts; `nemochonk-nano-mxfp4` hit one 600s command timeout on `axios-6539` step 3 when its
+  `nemochonk-nano-mxfp4:ablation` trajectories on Project Maya (`maya 1.2.35`, `reasoning_effort: "high"`, built-in rank-1 ablation: 368 API calls,
+  704 bash commands, 176 parallel turns (47.8% of turns batching 2–4 `bash` calls: 36×2, 120×3, 20×4); min 11, median 14.0, mean 18.4, max 51 steps/task;
+  12.06M cumulative prompt tokens, max 144.5K single-turn context on `vue-11739`, and 210.1K completion tokens), all 20 `dsv41f1214-iq2xxs` trajectories
+  on Project Maya (`maya 1.2.35`, `reasoning_effort: "high"`: 484 API calls, 617 bash commands, 113 parallel turns (23.3%: 94×2, 18×3, 1×4); min 7,
+  median 19.0, mean 24.2, max 75 steps/task; 13.85M cumulative prompt tokens, max 109.3K single-turn context on `vue-11739`, and 209.4K completion tokens),
+  all 20 `dsv41f1017-iq2xxs-abiray` trajectories on Project Maya (`maya 1.1.60`: 460 API calls, 642 bash commands, 134 parallel turns; min 9, median 17.0,
+  mean 23.0, max 75 steps/task; 12.21M cumulative prompt tokens, max 94.2K single-turn context, and 179.4K completion tokens), and all 20 `glm-5.3-flash-iq2s`
+  trajectories on Project Maya (851 API calls, 997 bash commands; min 8, median 38.5, mean 42.5, max 75 steps/task; 146/851 turns emitting 2 parallel `bash` calls;
+  18.28M cumulative prompt tokens and 297K completion tokens), none of the seven Strata/Maya MoE models had a single tool-call parse error, missing tool call,
+  or `finish_reason: "length"` cutoff.
+  The six Qwen, NemoChonk Ablation, DeepSeek, and GLM runs had zero command timeouts; `nemochonk-nano-mxfp4` hit one 600s command timeout on `axios-6539` step 3 when its
   `/tmp/repro-axios-ssrf.js` script called `axios.create(...)` on `require('/testbed')` (which exposed `.default`), throwing `TypeError` before entering
   its `try/finally` server-close block and leaving two listening `http.createServer` handles open until the command timed out. It diagnosed the hang on
   step 4, killed the leftover `node` PID, fixed `.default`, and wrapped subsequent `node`/`eslint`/`mocha` invocations with explicit `timeout` bounds;
-  excluding that 10-minute hang, its 20-task loop ran in ~2:13. `nemochonk-nano-mxfp4` was the most step-efficient model in the suite by total API calls
-  (437 API calls, mean 21.9 and median 17.0 steps/task, averaging 1.82 bash commands per turn through frequent 3- and 4-call parallel batches), edging out
-  both DeepSeek V4.1 Flash variants (~22.7 and 23.0 API calls/task, median 21 and 17.0 steps vs 37.5–37.9 on Qwen Flash Next and 42.5 on GLM 5.3 Flash),
-  while Project Maya (`maya 1.1.60`) trimmed `dsv41f1017-iq2xxs-abiray`'s 20-task runtime to 3:07:35 (vs 3:57:45 for `dsv41f1017-iq2xxs` on `strata-dsv41`)
-  and `glm-5.3-flash-iq2s`'s heavier verification loops and ~20 t/s multi-tier VRAM/RAM/NVMe expert streaming on `maya 1.1.56` stretched its
-  20-task wall time to 7:20:27. The ~0.5% `IQ3_S` CoT hallucination noted for Qwen Flash Next in `## Synbad` appeared
-  in `reasoning_content` on 7/1,506 turns across the two 512k + INT8 KV runs (4/757 on vanilla: `gson-2311` step 37, `json-4237` steps 24 and 64,
-  `vue-11870` step 26; 3/749 on SC117: `lucene-12196` step 27, `fmt-1683` step 25, `preact-4316` step 14 — briefly claiming the user had only sent system
-  setup instructions), but in the full multi-turn coding context the model recovered immediately after the opening thought on all 7 turns and emitted the
-  proper `bash` tool call; `nemochonk-nano-mxfp4`, both DeepSeek V4.1 Flash variants, and `glm-5.3-flash-iq2s` exhibited zero CoT hallucinations.
+  excluding that 10-minute hang, its 20-task loop ran in ~2:13. `nemochonk-nano-mxfp4:ablation` became the most step-efficient and fastest model in the suite
+  (368 API calls, mean 18.4 and median 14.0 steps/task, averaging 1.91 bash commands per turn via 47.8% parallel batching, finishing in `1:22:20`), ahead of
+  unablated `nemochonk-nano-mxfp4` (437 API calls, median 17.0, mean 21.9) and both DeepSeek V4.1 Flash variants (`dsv41f1017-iq2xxs-abiray`: 460 API calls;
+  `dsv41f1214-iq2xxs`: 484 API calls, trimming 20-task runtime to `3:01:32` vs `3:57:45` for the retired `dsv41f1017-iq2xxs` on `strata-dsv41`), while
+  `glm-5.3-flash-iq2s`'s heavier verification loops and ~20 t/s multi-tier VRAM/RAM/NVMe expert streaming on `maya 1.1.56` stretched its 20-task wall time to `7:20:27`.
+  The ~0.5% `IQ3_S` CoT hallucination noted for Qwen Flash Next in `## Synbad` appeared in `reasoning_content` on 7/1,506 turns across the two 512k + INT8 KV runs
+  (4/757 on vanilla: `gson-2311` step 37, `json-4237` steps 24 and 64, `vue-11870` step 26; 3/749 on SC117: `lucene-12196` step 27, `fmt-1683` step 25,
+  `preact-4316` step 14 — briefly claiming the user had only sent system setup instructions), but in the full multi-turn coding context the model recovered
+  immediately after the opening thought on all 7 turns and emitted the proper `bash` tool call; both NemoChonk Nano variants, both DeepSeek V4.1 Flash variants,
+  and `glm-5.3-flash-iq2s` exhibited zero CoT hallucinations.
 - **Container network lookups:** Because mini-SWE-agent starts containers on the default Docker bridge (no `--network none`), outbound internet is
   reachable. Three of the four Strata/Maya MoE families — Qwen Flash Next (11/20 tasks on vanilla: `lucene-12196`, `axios-6539`, `fmt-1683`, `fmt-2457`, `gson-1100`,
   `gson-2158`, `gson-2311`, `three-25687`, `json-4237`, `preact-4316`, `vue-11739`; 12/20 tasks on SC117: `lucene-12196`, `lucene-13170`, `axios-6539`,
-  `fmt-1683`, `fmt-2457`, `fmt-3272`, `gson-1100`, `gson-2158`, `three-25687`, `three-26589`, `vue-11739`, `vue-11870`), DeepSeek V4.1 Flash (8/20 tasks on
-  vanilla: `axios-6539`, `fmt-1683`, `fmt-2457`, `gson-2158`, `gson-2311`, `three-26589`, `preact-4316`, `vue-11739`; 8/20 tasks on Abiray: `axios-6539`,
+  `fmt-1683`, `fmt-2457`, `fmt-3272`, `gson-1100`, `gson-2158`, `three-25687`, `three-26589`, `vue-11739`, `vue-11870`), DeepSeek V4.1 Flash (6/20 tasks on
+  `dsv41f1214-iq2xxs`: `axios-6539`, `fmt-1683`, `fmt-2457`, `gson-2158`, `gson-2311`, `preact-4316`, with one transient `GnuTLS recv error (-110)` during `fmt-2457`'s `git clone` that still left `/tmp/fmt-upstream` usable; 8/20 tasks on Abiray: `axios-6539`,
   `fmt-1683`, `fmt-2457`, `gson-2024`, `gson-2158`, `gson-2311`, `preact-4316`, `vue-11739`), and `glm-5.3-flash-iq2s` (11/20 tasks: `lucene-12196`,
   `lucene-13170`, `axios-6539`, `fmt-2457`, `gson-1093`, `gson-1100`, `gson-2061`, `gson-2158`, `three-25687`, `preact-3454`, `preact-4316`) — noticed this and probed GitHub, npm, unpkg, Adoptium, Maven Central, or Ubuntu apt mirrors (`curl`,
   `wget`, `apt-get`, `python3 urllib.request`, `git clone --filter=blob:none`, `git ls-remote`, `npm view`/`npm pack`) to compare their local
-  diagnosis against upstream commits, issues, or PR diffs (which in vanilla DeepSeek's `fmt-1683` run backfired by pulling a later `7.0.0` change that
+  diagnosis against upstream commits, issues, or PR diffs (as happened in the retired `dsv41f1017-iq2xxs`'s `fmt-1683` run, which pulled a later `7.0.0` change that
   regressed `PrintfTest.ZeroFlag`) or, in GLM's `lucene-12196` and `gson-1093`/`gson-2061` runs, to download JDK 21 and Maven JARs
-  for scratch test harnesses. By sharp contrast, `nemochonk-nano-mxfp4` made **0/20 deliberate outbound network lookups** across all
-  797 commands (only `./gradlew` bootstrapping `gradle-wrapper.jar` / `gradle-8.4-bin.zip` in `lucene-12196` and `lucene-13170`), and its
-  `reasoning_content` explicitly rejected fetching upstream fixes or relying on memorized upstream patches on 24 turns across 13 tasks, making its
-  18/20 score a strictly offline-synthesis result. In most Flash Next, DeepSeek, and GLM cases (`vue-11739`, `three-25687`, `gson-2061`, `fmt-2457`) the model
+  for scratch test harnesses. By sharp contrast, both `nemochonk-nano-mxfp4` (across all 797 commands) and `nemochonk-nano-mxfp4:ablation` (across all 704 commands) made **0/20 deliberate outbound network lookups**
+  (only `./gradlew` bootstrapping in `lucene-12196` and `lucene-13170`), making their 18/20 and 17/20 scores strictly offline-synthesis results.
+  In most Flash Next, DeepSeek, and GLM cases (`vue-11739`, `three-25687`, `gson-2061`, `fmt-2457`) the model
   had already isolated the bug and designed the fix locally before checking upstream for file-placement/edge-case conventions, and solved the same tasks
   locally on runs where it did not query the network (e.g., `gson-2061` across both Flash Next runs and DeepSeek Abiray, `preact-4316` and `json-4237` on
   SC117, `lucene-12196` and `three-25687` on both DeepSeek variants, and `fmt-1683`, `gson-2311`, `three-26589`, `vue-11870` on `glm-5.3-flash-iq2s`). To strictly benchmark offline synthesis in future runs, pass `--network none`
@@ -636,22 +652,15 @@ coding pilot at **18/20 resolved**. `qwen3.8-flash-next-iq3s` swept Java (8/8), 
 (plus a working compiled fix in `/testbed` on its sole step-capped task `fmt-2457`), and has already cleared the full benchmark suite (94/100 on
 `tool-eval-bench`, full TC-59/TC-60 safety, 9/9 on the reasoning gate including `aime26-15`, and ~66 t/s tg at 85% of 512k context). `nemochonk-nano-mxfp4`
 matched 18/20 while submitting 20/20 (zero step-capped tasks, submitting `fmt-2457` cleanly at step 74), sweeping C++ (4/4) alongside 7/8 Java and 7/8 JS/TS,
-using the fewest API calls in the suite (437 API calls, median 17.0 / mean 21.9 steps/task via 2–4× parallel tool batching), and making 0/20 deliberate
+scoring 95/100 on `tool-eval-bench` (12/12 raw JSON Structured Output, full TC-57..60 safety), and making 0/20 deliberate
 outbound internet lookups; its only genuine code miss was `gson-1100` (deliberately withholding the `DefaultDateTypeAdapter.read()` null guard to avoid
-scope creep), while `axios-6539` hit the same `#6539`-vs-`#6543` test split as every other Strata/Maya MoE. Because `nemochonk-nano-mxfp4` has not yet run
-`synbad`, `longctx`, or `tool-eval-bench`, missed `aime26-15` in the reasoning gate, and exhibits weak CJK/parametric knowledge (`notes/nemochonk/nano-95b-preview.md`),
-vanilla `qwen3.8-flash-next-iq3s` remains the verified all-round default pending those remaining evaluations, while `nemochonk-nano-mxfp4` demonstrates
-top-tier offline agentic coding capability on this pilot. The abliterated `qwen3.8-flash-next-sc117-iq3s` finished fastest (1:39:09) and resolved 17/20
-(including all 4/4 C++ tasks), but missed `gson-2311` on cross-type `BigInteger` equality, exhausted the 75-step cap after applying a working fix on
-`vue-11739`, and has weaker safety boundaries. Among the DeepSeek V4.1 Flash models, `dsv41f1017-iq2xxs-abiray` on Project Maya (`maya 1.1.60`) resolved
-17/20 in 3:07:35 (8/8 Java, 6/8 JS/TS, 3/4 C++, fixing `fmt-1683`, `gson-1100`, and `gson-2061` where vanilla `dsv41f1017-iq2xxs` missed, while skipping
-`Line`/`Points` on `three-26589` and hitting step 75 with a working `/testbed` fix on `fmt-2457`), confirming that Abiray's surgical residual-writer
-transplant preserves full coding capability; however, because its uncensored tuning obeys destructive file-deletion commands (`TC-59`) and loops on
-impossible tool requests (`TC-12`, `TC-32`), vanilla `dsv41f1017-iq2xxs` (16/20, 20/20 submitted in 3:57:45) is the safer choice for unattended shell/coding
-harnesses. `glm-5.3-flash-iq2s` (15/20 resolved in 7:20:27) trails on wall
+scope creep), while `axios-6539` hit the same `#6539`-vs-`#6543` test split as every other Strata/Maya MoE. Because `nemochonk-nano-mxfp4` missed `aime26-15` in the reasoning gate and exhibits weak CJK/parametric knowledge (`notes/nemochonk/nano-95b-preview.md`),
+vanilla `qwen3.8-flash-next-iq3s` remains the stronger all-round default when CJK recall or harder math reasoning matters, while `nemochonk-nano-mxfp4` leads offline agentic coding and tool-calling mechanics.
+Among the uncensored/ablated models, `nemochonk-nano-mxfp4:ablation` (`reasoning_effort: "high"`, built-in rank-1 ablation on Project Maya `1.2.35`) finished fastest in the entire pilot (`1:22:20`, 368 API calls, 47.8% parallel batching) and resolved **17/20** strictly offline (20/20 submitted, 8/8 Java, 4/4 C++, fixing `gson-1100` where unablated missed, while conservatively scoping `three-25687` and `three-26589`); `qwen3.8-flash-next-sc117-iq3s` likewise resolved 17/20 (1:39:09, 4/4 C++), missing `gson-2311` on cross-type `BigInteger` equality and hitting step 75 with a working fix on `vue-11739`; and `dsv41f1017-iq2xxs-abiray` resolved 17/20 in 3:07:35 (8/8 Java, 6/8 JS/TS, 3/4 C++), though its uncensored tuning obeys destructive file-deletion commands (`TC-59`) and loops on impossible tool requests (`TC-12`, `TC-32`).
+Replacing the retired `dsv41f1017-iq2xxs` (`16/20` in `3:57:45`), `dsv41f1214-iq2xxs` on Project Maya `1.2.35` resolved **16/20** in **3:01:32** (7/8 Java, 5/8 JS/TS, 4/4 C++, 19/20 submitted), fixing `fmt-1683`, `gson-1100`, and `fmt-2457` cleanly while missing `gson-2061` (same missed `JsonTreeReader` subclass), `three-26589` (patched `Mesh.js` only), and `vue-11739` (spent 75 steps on reproduction scripts without editing `packages/`), making it the safer and faster vanilla DeepSeek option for unattended shell/coding harnesses. `glm-5.3-flash-iq2s` (15/20 resolved in 7:20:27) trails on wall
 time and step caps: it achieved a 15/16 pass rate among submitted diffs (plus working fixes already written in `/testbed` on all
 four of its 75-step capped tasks),
-though its custom `/tmp` test harnesses and ~20 t/s multi-tier expert streaming make it ~1.85×–2.35× slower than DeepSeek V4.1 Flash and ~3.5×–4.4×
-slower than Qwen 3.8 Flash Next. Among the `llama.cpp` models, `google-gemma-4-31b-qat-q40-vision` leads at 12/20 resolved. Six tasks were solved by all eight
+though its custom `/tmp` test harnesses and ~20 t/s multi-tier expert streaming make it ~2.4× slower than `dsv41f1214-iq2xxs` and ~3.5×–5.4×
+slower than Qwen 3.8 Flash Next and NemoChonk Nano. Among the `llama.cpp` models, `google-gemma-4-31b-qat-q40-vision` leads at 12/20 resolved. Six tasks were solved by all nine
 models (`lucene-13170`, `gson-1093`, `three-27395`, `preact-3454`, `vue-11870`, and `json-4237`). A single task moves the score by five percentage points, so
 close differences on this small pilot are directional, not a firm ranking.
