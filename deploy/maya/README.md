@@ -225,8 +225,9 @@ Per-start settings (context, expert cache…) live in the config; the dashboard 
 ### Configs from the repo (lanes)
 
 `deploy/maya/configs/` holds version-controlled configs for lanes, **one subfolder per lane** named after the
-llama-swap model id (`dsv41f1214-iq2xxs/`, `dsv41f1017-iq2xxs-abiray/`, `glm53f-iq2s/`, `nemochonk-nano-mxfp4/`,
-plus the retired `dsv41f1017-iq2xxs/` kept for rollback),
+llama-swap model id (`dsv41f1214-iq2xxs/`, `dsv41f1214-iq2xxs-openuncensored/`, `glm53f-iq2s/`,
+`nemochonk-nano-mxfp4/`, plus the retired `dsv41f1017-iq2xxs/` and `dsv41f1017-iq2xxs-abiray/` kept for
+rollback),
 each holding one `maya-*-hip.json`
 so the entrypoint's glob finds it. Each lane mounts **its own** folder read-only and points `CONFIG_SRC` at it (the
 llama-swap macro mounts none): the entrypoint serves the newest copied JSON, so a shared folder would let one
@@ -236,16 +237,22 @@ and dashboard edits last until the next lane restart. Never mount a repo config 
 `/data/config`: maya.py touches (and may rewrite) the config on every start, which would dirty the checkout. The
 Deployed DeepSeek lanes are `configs/dsv41f1214-iq2xxs/maya-deepseek-2bpw-hip.json` (the 1214 post-train: the
 same architecture and tensor inventory as 1017, re-quantized weights; shards on the expansion store
-`/mnt/unenc-xfs2/models/maya/ISTA-DASLab-dsv41f1214`) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json`
-(Abiray's uncensored re-quant of the 1017 set). The retired `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.json`
-(the 1017 vanilla ISTA-DASLab quant) is kept on disk for rollback - 1214 beat it on the 2026-12-24 comparison bench
-([notes/deepseek/v41f1214.md](../../notes/deepseek/v41f1214.md)) - together with its lane tree and shards.
-All three configs carry identical engine settings: 512k, `--ssd-cache 36
+`/mnt/unenc-xfs2/models/maya/ISTA-DASLab-dsv41f1214`) and
+`configs/dsv41f1214-iq2xxs-openuncensored/maya-deepseek-2bpw-hip.json` (the local OpenUncensored bake of the
+same 1214 IQ2_XXS set: 62 dense tensors edited and re-encoded Q8_0, routed experts byte-identical, Engram +
+mmproj hardlinked from the vanilla folder; shards `/mnt/unenc-xfs2/models/maya/openuncensored-dsv41f1214`).
+The retired `configs/dsv41f1017-iq2xxs/maya-deepseek-2bpw-hip.json` (the 1017 vanilla ISTA-DASLab quant; 1214
+beat it on the 2026-12-24 comparison bench) and `configs/dsv41f1017-iq2xxs-abiray/maya-deepseek-2bpw-hip.json`
+(Abiray's uncensored re-quant of the 1017 set; superseded by the OpenUncensored 1214 bake on 2026-12-28) are
+kept on disk for rollback ([notes/deepseek/v41f1214.md](../../notes/deepseek/v41f1214.md)) - together with
+their lane trees and shards.
+All deployed DeepSeek configs carry identical engine settings: 512k, `--ssd-cache 36
 --reserve-mib 1664 --suffix-draft 0`, env `DS4_INDEX_TC=1 DS4_ATTN_W_CACHE=0 DS4_CHUNK_GFX11=16384 DS4_RING_MB=128 DS4_HC_STREAM=1
 DS4_HC_MIX_SPLIT=2 DS4_ROUTE_FUSE=1 DS4_SPLIT=18,22 MAYA_DS4_EG_LATE=1 MAYA_DS4_KV_ONE=1 MAYA_DS4_FIN_FOLD=1
 MAYA_DS4_SLOT_KEEP=1 MAYA_DS4_SLOT_CAP=8 MAYA_DS4_SLOT_RAM_GB=6`; only `model_name` and the installer note differ
-(rationale, tuning arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203/20261206, the abiray
-lane: 20261112, the 1214 lane: [notes/deepseek/v41f1214.md](../../notes/deepseek/v41f1214.md)).
+(rationale, tuning arms and numbers: notes/deepseek/v41f1017.md 20261104/20261105/20261203/20261206, the
+abiray lane: 20261112, the 1214 and OpenUncensored lanes:
+[notes/deepseek/v41f1214.md](../../notes/deepseek/v41f1214.md)).
 
 The NemoChonk lane's config is `configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`: the 1.2.35 setup's own
 config (`maya.py --setup --backend hip --yes --no-start --model nemochonk-maya-l --model-dir /data --models-dir
@@ -433,8 +440,8 @@ the direction is fitted on thinking-off prompts and does not hold under this dep
 prompts and 1.375 refused 12 at ~2.6x the thinking length, 76 s -> 130 s a request; a direction refitted on
 thinking-on prompts did not help) - the eval that verified the transfer on this lane (refusals 99.0 % -> 3.8 %,
 notes/deepseek/v41f1017.md 20261112) ran with think off. Uncensored traffic that needs thinking is the static
-uncensored quant lane's job - deployed as `dsv41f1017-iq2xxs-abiray` (notes/deepseek/v41f1017.md 20261112;
-method and the when-to-use-what: notes/uncensored.md):
+uncensored quant lane's job - deployed as `dsv41f1214-iq2xxs-openuncensored` (notes/deepseek/v41f1214.md
+20261228; method and the when-to-use-what: notes/uncensored.md):
 
 - **Plain requests are untouched**: the server injects `--ablate FILE --ablate-default off` from the config's
   `"ablate"` key (the file must exist at start, else the switch stays hidden), and a request without the field

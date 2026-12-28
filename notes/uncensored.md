@@ -106,6 +106,13 @@ independently verified here - re-verify sha256 and spot-check on our lanes befor
   agreement 98.4 % against the base quant. Shard 6 (the Engram) is reported byte-identical to the ISTA original:
   hard-link it instead of redownloading (~110 GB saved), after verifying the sha256 against the card and the
   local file.
+- **Our OpenUncensored bake of the 1214 IQ2_XXS** (`dsv41f1214-iq2xxs-openuncensored`, 20261228): the
+  OpenUncensored rank-2 edit (`edit.safetensors`, 40 [5120, 2] base-vector pairs + 62 strengths) applied to
+  62 dense Q5_K tensors of the ISTA 1214 set, re-encoded Q8_0 anti-bounce (subspace error 0.54 % mean vs
+  27 % for a naive Q5_K re-quant); all routed experts byte-identical to vanilla. Measured here (think off):
+  2/104 refusals on held-out harmful prompts, 0/104 false refusals, 0 coherence loops; pp -4..-6 % vs the
+  vanilla lane (81 experts pushed off VRAM by the +0.6 GB of Q8_0), tg flat
+  (notes/deepseek/v41f1214.md 20261228).
 - The **Coder variants** of these (expert-pruned, roughly half the experts) are excluded by the quality-first
   rule: pruning physically removes capability outside the calibration domain.
 
@@ -141,8 +148,8 @@ surgical transplants where they exist.
 | Model / lane | Uncensored path | Why |
 | --- | --- | --- |
 | GLM-5.3-Flash (`glm53f-iq2s`) | vanilla + the `:ablation` alias, on for the whole session when needed | GLM tolerates the single-direction projection well, including under thinking (0/24 refusals at 1.5 upstream); off = 100 % vanilla; tg -4..-5 % only on ablated requests. The Derisked quant was retired 20261112 (notes/glm/5.3-flash.md) |
-| DeepSeek-V4.1-Flash-1214 (`dsv41f1214-iq2xxs`) | the plain ISTA quant for everyday work (the 1017 post-train, same architecture); uncensored work still uses Abiray's 1017 re-quant until a 1214 uncensored quant exists | same reasoning as 1017; no 1214 abliterated quant yet (notes/deepseek/v41f1214.md 20261224) |
-| DeepSeek-V4.1-Flash-1017 (`dsv41f1017-iq2xxs`, retired from llama-swap) | the static uncensored quant (Abiray, `dsv41f1017-iq2xxs-abiray`) for uncensored work - never the direction ablation; the vanilla 1017 lane lost to 1214 on the 20261224 comparison and is kept on disk for rollback only | thinking workload; the think-off-fitted direction does not hold under thinking (92/120 at scale 1) and a refit does not help (notes/deepseek/v41f1017.md 20261112) |
+| DeepSeek-V4.1-Flash-1214 (`dsv41f1214-iq2xxs`) | the plain ISTA quant for everyday work (the 1017 post-train, same architecture); uncensored thinking work has its own lane since 20261228: the local OpenUncensored bake (`dsv41f1214-iq2xxs-openuncensored`, 62 dense tensors Q5_K->Q8_0, experts byte-identical) | same reasoning as 1017; the bake replaced Abiray's 1017 re-quant after its verification (notes/deepseek/v41f1214.md 20261228) |
+| DeepSeek-V4.1-Flash-1017 (`dsv41f1017-iq2xxs` and `dsv41f1017-iq2xxs-abiray`, both retired from llama-swap) | retired outright: everyday work moved to the 1214 lane (20261224 comparison), uncensored thinking work to the OpenUncensored 1214 bake (20261228); both lane trees and shard sets stay on disk for rollback - never the direction ablation | thinking workload; the think-off-fitted direction does not hold under thinking (92/120 at scale 1) and a refit does not help (notes/deepseek/v41f1017.md 20261112) |
 | Qwen3.8-Flash-Next (strata, `sc117`) | the SC117 abliterated quant stays; vanilla stays for strict tool-boundary work | Maya's engine has no Qwen ablation; SC117 is the surgical-transplant pattern at its best (byte-identical experts) |
 
 The general "when to use what", compressed:
@@ -151,7 +158,8 @@ The general "when to use what", compressed:
    vanilla quant is the best-measured. Reach for an uncensored path per session or per task, not globally.
 2. **Non-thinking usage on the maya engines, occasional need**: the `:ablation` alias per request/session
    (GLM lane today; the mechanism is documented in deploy/maya/README.md).
-3. **Thinking usage on DeepSeek**: a static surgical transplant (the Abiray pattern) - the only method measured
+3. **Thinking usage on DeepSeek**: a static surgical transplant (the Abiray pattern; on 1214 the local
+   OpenUncensored bake since 20261228) - the only method measured
    to hold under thinking without capability loss.
 4. **Small/mid dense models**: a published Heretic'd quant with low KL; expect capability, not compliance, to be
    the limit.

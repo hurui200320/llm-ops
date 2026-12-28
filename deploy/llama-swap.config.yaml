@@ -475,21 +475,26 @@ models:
       idleConn: 90
 
 
-  # Abiray's uncensored re-quant of the 1017 ISTA-DASLab GSQ-RCO IQ2_XXS set (the Engram shard is byte-identical
-  # to the 1017 vanilla's - a hardlink on the host; only the weight tensors differ). The uncensoring is baked
-  # into the weights, so there is no ablation filter here - every request runs the uncensored weights (the
-  # replacement for the removed direction-ablation alias on traffic that needs thinking: notes/uncensored.md).
-  # Same engine, same tuned settings and same lane pattern as the vanilla lane above: per-lane /data tree,
-  # shards read in place from a read-only mount, PACK_BUILD=1 builds the vision tower and the pack on first
-  # start, each lane mounts only its own config folder via CONFIG_SRC.
-  "dsv41f1017-iq2xxs-abiray":
-    name: "DeepSeek V4.1-Flash Abiray GSQ-RCO IQ2_XXS (uncensored)"
+  # OpenUncensored uncensored bake of the 1214 ISTA-DASLab GSQ-RCO IQ2_XXS set - the uncensored thinking lane,
+  # retired the abiray 1017 lane on 2026-12-28 after its verification (ladder, gates and the 104-prompt refusal
+  # eval, notes/deepseek/v41f1214.md; the abiray lane tree, shards and config folder stay on disk for rollback -
+  # re-add its llama-swap entry to bring it back). The uncensoring is a local rank-2 weight edit (OpenUncensored
+  # `edit.safetensors`) applied to 62 dense tensors (attn_output_b layers 0-31, ffn_down_shexp 10-39),
+  # re-encoded Q5_K -> Q8_0 to survive requantization (Abiray's IQ1_M anti-bounce method); all 120 routed
+  # expert tensors are byte-identical to the vanilla 1214 set, and the Engram + mmproj are hardlinks of
+  # `ISTA-DASLab-dsv41f1214` on the same filesystem. Same engine, same tuned settings and same lane pattern
+  # as the vanilla lane above: per-lane /data tree, shards read in place from a read-only mount, each lane
+  # mounts only its own config folder via CONFIG_SRC. The pack was built host-side once (the 1214 Engram
+  # side file trips the entrypoint's --shards count check, notes/deepseek/v41f1214.md); with ds4.txt present
+  # PACK_BUILD=1 only stats. No ablation filter: the uncensoring is baked into the weights.
+  "dsv41f1214-iq2xxs-openuncensored":
+    name: "DeepSeek V4.1-Flash 1214 OpenUncensored GSQ-RCO IQ2_XXS (uncensored)"
     description: "524288 ctx, maya-ds4, fixed kv cache quant, vision, uncensored weights"
     cmd: |
       ${docker-server-maya-rocm}
-        -v /mnt/unenc-xfs/maya/dsv41f1017-iq2xxs-abiray:/data
-        -v /mnt/unenc-xfs/models/maya/abiray-dsv41f1017:/data/model:ro
-        -v /mnt/unenc-xfs/llm-ops/deploy/maya/configs/dsv41f1017-iq2xxs-abiray:/repo-configs-ds4:ro
+        -v /mnt/unenc-xfs/maya/dsv41f1214-iq2xxs-openuncensored:/data
+        -v /mnt/unenc-xfs2/models/maya/openuncensored-dsv41f1214:/data/model:ro
+        -v /mnt/unenc-xfs/llm-ops/deploy/maya/configs/dsv41f1214-iq2xxs-openuncensored:/repo-configs-ds4:ro
         -e CONFIG_SRC=/repo-configs-ds4
         -e PACK_BUILD=1
         -e DS4_VISION_TOKENS=1140
@@ -497,8 +502,8 @@ models:
     cmdStop: docker stop -t 120 ${MODEL_ID}
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health
-    # Cold start ~25-40 s after the pack exists (the first start also builds the pack + tower); llama-swap
-    # also bounds the graceful stop by this value, so -t 120 fits.
+    # Cold start ~25-40 s (pack prebuilt host-side); llama-swap also bounds the graceful stop by this
+    # value, so -t 120 fits.
     healthCheckTimeout: 600
     concurrencyLimit: 20
     # Declared, not probed: maya's /v1/models omits `owned_by` (same as the vanilla lane). Tools on: the
