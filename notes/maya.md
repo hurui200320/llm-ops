@@ -734,3 +734,121 @@ lanes land in v1.2.36–v1.2.39.
 - **Records**: `/mnt/unenc-xfs/maya/tune/gate1240/` (gates, cold starts, entry/engine logs, health),
   `/mnt/unenc-xfs/maya/tune/ladder1240/` (ladders + vram csv), `/mnt/unenc-xfs/maya/tune/ab1240/` (same-hour
   A/B 1.2.35 vs 1.2.40), tune tree `/mnt/unenc-xfs/maya/dsv41f1214-iq2xxs-tune`.
+
+# 20261228 Maya 1.2.44: v1.2.41–v1.2.44 window (Hy4.1/Inkling releases, DS4/NemoChonk/serve fixes), parity; DS4 fresh-key first-start GPU fault found
+
+Current deployed version (`v1.2.44`, commit `ccad28156d673d34e767ceaacef4e43f4d0fe7c8`, 155 commits over `1.2.40`
+spanning releases v1.2.41–v1.2.44; deployed in `deploy/llama-swap.config.yaml` at commit `f3cb6e9`). Most of the
+window is Hy4.1-Flash/Inkling 2/qwen4 (engines we do not build); the changes for our lanes are DS4 fixes,
+NemoChonk fixes/controls and serve behavior. The OpenUncensored 1214 lane (replacing abiray 1017, deployed today
+before this bump) was included in the verification.
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.44-rocm-gfx1100`, digest
+    `sha256:ed3e21436467030682b70f000472b21c938dcf7281328dc209012c991ce25ae8` (30,370,142,953 B on fedora-tuf; CI
+    run `52261300343` / job `161615565943`).
+  - Build: CI docker build step ~33 min 11 s (09:02:43 -> 09:35:54; 1.2.40: 37 min 58 s), push ~25 s; built size on
+    the builder 22,600,742,403 B.
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…` (setup.py pin matches; the
+    workflow gate passed), the hipBLASLt table (`gfx1100-glm-hipblaslt-100202.txt`, 62 rows), `setup.py`
+    `PY_PACKAGES`, `tools/nemochonk/download.json` digests, session ABI `0.1.27` (`project(maya VERSION 0.1.27)`
+    unchanged), `maya-vision` sources. `maya-ds4 --version`: `maya-ds4 1.2.44 (build ccad2815…)`. Workflow smoke
+    tests all OK.
+- **Diff classification (149 files, +34,242/−3,597; 155 commits, v1.2.41–v1.2.44)**:
+  - **`maya-ds4`**: HIP `topk_merge_kernel` dynamic-LDS sizing (#2062 - the decode regression past 154K context on
+    dual RX 7900 XTX TP2, our topology), CPU-lane pool `start`/`wait` serialization against `run` (#2113, ours
+    runs RAM-tier experts at 512k), first drain-fault details logged before the fail-closed latch (#2167), MXFP4
+    expert-cache swap fence (#2166, off-path), `--reserve-mib` < 512 MiB cold-start HIP floor + `vram_late`
+    shortfall tolerance for reserves < 512 MiB (#2162; our 1,664 MiB reserve keeps the 64 MiB tolerance, off-path),
+    multi-GPU YOCO split-chunk remote KV staging fix (cone still opt-in), parallel prompt lookup hit-rate gating
+    (`MAYA_DS4_PARALLEL_LOOKUP` default on, only under `--parallel`, no lane sets it), DraftPolicy convex-cost
+    fix + zero-draft cooldown (shared spec, 99f3e439), HC vec8 kernels guarded to T > 16 (T <= 16 falls back,
+    parity), `MAYA_EXPERT_DIRECT=0` honored in the O_DIRECT pack path and the GLM loader (default unchanged, not
+    set), `DS4_STREAM_PRIO` (default keeps today's high-priority streams on the TP pair), IQ1_M VNNI self-check +
+    RDNA 4 IQ1 prefetch off-path, MXFP4 `mx_down_rows2` NE=2 off-path, CUDA-only (Blackwell sm_120, DSpark
+    sampled/chaining opt-ins, cross-group chunk signals, `MAYA_DS4_RHELPER_TP`). `DS4_ATTN_W_CACHE` still
+    default-on, pinned `=0`; the upstream issue from 20261222 saw nothing new for gfx1100 hipBLASLt.
+  - **GLM (`maya`)**: engine core unchanged except `glm_model.cu` honoring `MAYA_EXPERT_DIRECT=0` (default
+    unchanged); shared `rdna_wmma.hpp` change is `__GFX12__`-only; shared `hip_compat` `__nanosleep` constant
+    immediates (#2213) and the shared `sampler.cu` top-k coarse pre-filter (#2014, total-order rank reviewed).
+    `chat_template_path()` still swaps GLM-5 packs for `serve/glm5_chat_template.jinja`, `vision_footprint()`
+    unchanged, `/v1/models` still omits `owned_by`.
+  - **NemoChonk (`maya-nemochonk`)**: streamed tool-call empty `{}` arguments fix (#2235), bounded MTP lockout
+    cooldown + automatic re-probe (#1935), prefill staging ring hardening (CUDA/HIP, #2277), mixed IQ/BF16 CUDA
+    prompt path (#2263, Maya quants unaffected), vision encode skip for pictures wholly inside a reused KV prefix
+    + adaptive picture-embedding cache budget `MAYA_NC_VISION_CACHE_MIB` (auto 1/32 of host RAM clamped
+    512..4096 MiB -> 2,002 MiB on this host; was a fixed 512 MiB / 64 entries, #2215), thinking controls
+    (`MAYA_NC_THINK_OFF=1`, `preserve_thinking=false`/`clear_thinking=true`; opt-in, not adopted), `seal4`
+    streaming KV dashboard option (Volta, off-path), and opt-in knobs not adopted (Q8 float activations, Q8_0
+    draft head, fast/striped indexing, external-VRAM reserve accounting, `nostall` host alloc, batched parallel /
+    graph replay, lookup-JSON, MTP draft vocab).
+  - **Server/frontend**: HTTP/1.1 chunked keep-alive streaming (HTTP/1.0 fallback), loop guard: `MAYA_LOOP_P_MAX`
+    default 4,096 (was a fixed shorter limit), temporary thinking penalties end before answer sampling
+    (ba0cac29), mid-turn harness reminders no longer reset loop detection across turns (#2164), `POST
+    /apply-template` (#2015), stale live decode metrics fix (#1828), UTF-8 stdout in the `model_pull` child.
+  - **Lossy-default audit**: no new lossy default on deployed paths. The only default flips are Hy4.1's
+    (`--kv q8` default, not built; Hy4 FP8 prompt attention made strictly opt-in `HY4_ATTN_FP8=1`). All new NC/DS
+    switches are opt-in/off. `DS4_ATTN_W_CACHE` remains default-on, stays pinned `=0`.
+- **DS4 fresh-key first-start GPU fault (1.2.44 finding, candidate upstream issue)**: the `vram-late.txt` key
+  includes the engine build stamp (`0.1.27 Dec 28 2026 09:12:40`), so the first start of a freshly built image on
+  a DS lane has no `late` figure: free VRAM drops 1,618 -> 1,596 -> 1,408 -> 1,294 MiB over the first three
+  requests (late warnings step 96 -> 256 -> 384 MiB beside the 1,664 reserve) and the next small request dies
+  with `Memory access fault by GPU node-2 (...): Reason: Page not present or supervisor privilege` (exit -6,
+  SIGABRT). The server auto-restarts the engine and recovers, and the 384 MiB figure is saved; every later
+  start (late kept: ~2,000 MiB free with load) is clean. Seen in 3/4 1.2.44 no-late starts (production DS 1214
+  gate at the 4th request, production openuncensored gate at the 5th, tune-tree direct attempt 3 at the 4th)
+  vs 0/3 1.2.40 no-late starts (tune tree, empty `vram-late.txt`) and 0 crashes in every settled-late start
+  (restarts, 3 DS cold repro rounds, tune late384 arm, gate rerun, ladders, A/Bs). All three DS lane trees now
+  carry the Dec-28 figure (vanilla 384/384, openuncensored 288/288, tune tree seeded 384); a fresh pack or a
+  cleared `vram-late.txt` on a DS lane will hit it once more. Experiments: `/mnt/unenc-xfs/maya/tune/crash1244/`
+  (no-late vs late384), `crash1244_1240/` (1.2.40 empty-late 3 rounds clean), `repro1244_ds.sh`.
+- **Verification (4 production lanes through llama-swap, stock 1.2.44, 2026-12-28)**:
+  - Lanes: `dsv41f1214-iq2xxs`, `dsv41f1214-iq2xxs-openuncensored`, `glm-5.3-flash-iq2s`,
+    `nemochonk-nano-mxfp4`.
+  - Gates: 6/6 `gate.py` + `gate4k.py` on all four lanes; GLM and NC `:ablation` aliases also 6/6 + 4K. 4K
+    `prompt_tokens`: 1,146 both DS lanes, 10,579 GLM plain+alias, 1,766 NC plain+alias. Health JSONs identical
+    to 1.2.40 except version (`1.2.44`).
+  - Cold starts: 23.0 / 25.0 / 34.1 / 34.6 s (ds / ou / glm / nc; 1.2.40: 28.4 / abiray 28.3 / 49.1 / 25.4 s;
+    NC engine `ready in 21.71 s`).
+  - Live configs: no diff line on ds / glm / nc. ou printed the entrypoint diff line once: the 1.2.40-era live
+    config's `installer` block differed from the repo copy; the repo copy reinstalled (no upstream migration, not
+    ported).
+  - Slots preserved: ds 234 conv / 11.19 GB, ou 5 / 1.28 GB, glm 3 / 5.83 GB, nc 3 conversations read from
+    `slots.ncslots`.
+  - Reserves: DS 2,002 / 2,004 MiB free with load (reserve 1,664 + 384 late kept), 4,467 VRAM experts (2,316 +
+    2,151); ou settled 288 late; GLM 1,520 / 966 MiB beyond 1,200 / 650 (320 late), split [0,24)/[24,45)+MTP;
+    NC `GPU0:18L/23.7GiB GPU1:22L/29.0GiB +MTP [experts: 8308 VRAM, 6028 RAM (CPU 16T/1N avxvnni-i8), 0 SSD]`,
+    picture cache budget 2,002 MiB.
+  - Answer identity: DS 1214 on `63cc0a7d…` / off `2665db3a…` (both 1.2.40 canonicals); ou on `f2f6256f…` /
+    off `2665db3a…` (off matches the vanilla 1214 off hash); NC `781ffb05…` / `34e55308…` (both canonical).
+  - **GLM greedy bits probe is bimodal, pre-existing**: the probe produces `9eec69b5…` (the recorded canonical)
+    or `f8e30bbe…` (texts diverge mid-answer in the `primes(n)` code) on both images: 1.2.44 2×9eec + 2×f8e3,
+    1.2.40 3×9eec + 1×f8e3 over 4 probes each on the tune tree (`/mnt/unenc-xfs/maya/tune/glm_det1244/`). Not a
+    1.2.44 change; earlier bumps' single probe runs hit the canonical branch.
+- **512K ladder (production lanes through llama-swap, out 1 %, `cache_n` 0 on every DS rep; NC `cache 13` =
+  template wrapper as before)**:
+  - **DS 1214 (2 reps)**: 40 % pp **1,317.55** / tg **33.30** (reps 1259.80 / 1375.30 pp, 33.40 / 33.20 tg);
+    85 % pp **1,175.95** / tg **33.35** (1174.40 / 1177.50, 33.80 / 32.90). Against 1.2.40 (1290.35 / 32.15 and
+    1111.45 / 32.65): +2.1 % / +3.6 % and **+5.8 % / +2.1 %**. Floors 1,311 / 914 MiB, MemAvailable min
+    13,975 MiB, swap_free dipped 74.4 -> 58.0 GiB during the 85 % prefills (zram, ambient).
+  - **GLM (1 rep)**: 40 % pp **1,153.90** / tg **19.70** (accept 0.7586); 85 % pp **1,237.50** / tg **21.60**
+    (0.7884). vs 1.2.40 (1151.10 / 19.30 and 1212.40 / 16.90, accept 0.8101 / 0.7637): pp +0.2 % / +2.1 %, tg
+    +2.1 % / +27.8 % (the 85 % jump tracks acceptance; the same-hour 52K probe shows pp parity and tg 9.3 -> 9.6).
+    Floors 523 / 661 MiB, MemAvailable min 12,007 MiB, swap flat.
+  - **NC (2 reps)**: 40 % pp **1,818.20** / tg **49.85** (accept 0.5366); 85 % pp **1,582.15** / tg **43.05**
+    (accept 0.5179). vs 1.2.40 (1743.65 / 50.90 and 1528.05 / 42.85): pp +4.3 % / +3.5 %, tg −2.1 % / +0.5 %.
+    Floors 822 / 525 MiB, MemAvailable min 30,362 MiB, swap flat.
+- **Same-hour A/B (52K pp probe, alternating direct containers on the tune trees)**:
+  - DS (1.2.40 vs 1.2.44): 1.2.40 `1058.4 / 1188.2` (median 1,123.3) vs 1.2.44 `1197.6 / 1084.5` (median
+    1,141.1) = +1.6 %, both bimodal (host noise, as at the 1.2.40 bump's A/B).
+  - GLM: 1.2.40 `891.3 / 896.5` (mean 893.9) vs 1.2.44 `890.6 / 895.7` (mean 893.2) = −0.1 %, tg 9.3 vs 9.65.
+- **Deferred** (opt-in knobs not screened this bump; notes/TODO.md): NC thinking controls
+  (`MAYA_NC_THINK_OFF`, `preserve_thinking`/`clear_thinking`), NC picture cache budget watch/tune
+  (`MAYA_NC_VISION_CACHE_MIB`), CUDA-only opt-ins (Q8 float, draft vocab, fast indexing, nostall, lookup-JSON,
+  batched parallel/graph replay, reserve-covers-external), DS4 items (`MAYA_DS4_DSPARK_AUTO_YIELD`,
+  `DS4_STREAM_PRIO=0` contingency, `MAYA_DS4_PARALLEL_LOOKUP` inactive without `--parallel`), plus the DS4
+  fresh-key first-start fault as an upstream report candidate.
+- **Records**: `/mnt/unenc-xfs/maya/tune/gate1244/` (gates, cold starts, entry/engine logs, health, bits, crash
+  logs), `/mnt/unenc-xfs/maya/tune/ladder1244/` (ladders + vram csv), `/mnt/unenc-xfs/maya/tune/ab1244/`
+  (same-hour A/B 1.2.40 vs 1.2.44), `/mnt/unenc-xfs/maya/tune/crash1244/` + `crash1244_1240/` +
+  `glm_det1244/` (crash and determinism experiments), tune tree `/mnt/unenc-xfs/maya/dsv41f1214-iq2xxs-tune`.

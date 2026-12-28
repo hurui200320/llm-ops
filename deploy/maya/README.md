@@ -282,12 +282,14 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 
 `--reserve-mib 1664` is the headroom knob, not a speed knob: the engine subtracts it per GPU before placing
 experts. Since 1.1.73 (#1026) the reserve is kept free for the whole run, and the engine's measured post-pool
-allocations (`late`, from `<pack>/vram-late.txt`: 64 MiB a card at load, 416 after 512k serving on this lane)
-are kept **beside** it from the next start - on 1.1.92 the production lane's file still reads 416/416, and a
-tune-tree start read 1630/1628 MiB free with everything loaded (reserve 1664), recording 288 after the load and
-384 after the 512k ladder; the pool places ~45 fewer experts a card (~4,460 of ~4,550), measured at no speed
-cost (notes/maya.md 20261123/20261128/20261203). Raising it still costs ~12 experts a card per
-100 MiB; lowering it eats the desktop's headroom first.
+allocations (`late`, from `<pack>/vram-late.txt`, keyed per GPU, pack, settings and engine build stamp: now
+384 MiB a card for the 1.2.44 build) are kept **beside** it from the next start - with it kept, free-with-loaded
+reads ~2,000 MiB a card (reserve 1,664 + 384 `late`) and the pool places ~4,467 experts; without it the first
+start of a freshly built image falls to ~1,294 MiB free over the first requests and 1.2.44 can die once with a
+GPU memory access fault before the server restarts it and saves the figure (notes/maya.md 20261228; tune tree
+`crash1244/`). Earlier: 64 MiB a card at load, 416 after 512k serving (notes/maya.md
+20261123/20261128/20261203). Raising it still costs ~12 experts a card per 100 MiB; lowering it eats the
+desktop's headroom first.
 
 ### The GLM lane (Maya-M)
 
@@ -316,7 +318,7 @@ the same need with off = 100% vanilla. Record: [notes/glm/5.3-flash.md](../../no
 | `MAYA_GLM_RAM_GB=36` | fixed pinned RAM expert tier - the DeepSeek lane's `--ssd-cache 36` analogue. Measured: 35.98 GB across the parts (17.57 + 18.41); the rest of the off-card experts stream from the SSD. 40 GB buys ~5 % tg at 85 % but costs ~5 % pp and ~3 GB of swap on this 62 GiB host |
 | `MAYA_GLM_SLOTS=4`, `MAYA_GLM_SLOT_GB=16` | conversation slots on **disk** (`<pack>/slots`). GLM has no RAM-slot tier: one 512k fp16 slot is ~5.9 GB of KV, so the DS4 lane's RAM parking (`MAYA_DS4_SLOT_RAM_GB=6`) would hold a single slot. 16 GB holds ~2 full-context slots, more when shorter |
 | `MAYA_GLM_SLOT_KEEP=1` | slots survive a llama-swap stop/restart (the engine writes them at QUIT; `docker stop -t 120` covers `MAYA_ENGINE_QUIT_S` 50) |
-| `MAYA_GLM_SAME_ANSWERS` (default on since 1.1.75) | the same greedy answers on every start: the CPU-lane timing is taken once per PC and kept (`MAYA_GLM_CPU_CAL`), tier moves go live at fixed boundaries, prompts take the stable products (`MAYA_GLM_PREFILL_STABLE`, ~2-5 % prompt speed) and drafting keeps one measured length (`MAYA_GLM_MTP_FIXED`; 2 until a calibration). `0` = the timing-led choices of v1.1.74. Kept at the default (2026-11-28): determinism for the byte-identical A/B practice and agentic reproducibility; the 1.1.92 probe reproduces the canonical `9eec69b5...` hash |
+| `MAYA_GLM_SAME_ANSWERS` (default on since 1.1.75) | the same greedy answers on every start: the CPU-lane timing is taken once per PC and kept (`MAYA_GLM_CPU_CAL`), tier moves go live at fixed boundaries, prompts take the stable products (`MAYA_GLM_PREFILL_STABLE`, ~2-5 % prompt speed) and drafting keeps one measured length (`MAYA_GLM_MTP_FIXED`; 2 until a calibration). `0` = the timing-led choices of v1.1.74. Kept at the default (2026-11-28): determinism for the byte-identical A/B practice and agentic reproducibility; the 1.1.92 probe reproduces the canonical `9eec69b5...` hash (the probe is bimodal: `f8e30bbe...` also appears on 1.2.40 and 1.2.44, notes/maya.md 20261228) |
 | `vision.max_tokens=12288` | the picture budget (prompt tokens) `maya-vision` resizes each image to. GLM's tower is 1 token per 28x28 px (patch 14 x merge 2 = 784 px), so a naive 4K (3840x2160) needs **10,549** tokens and 4096x2160 needs 11,244; 12288 feeds both un-downscaled. Unset, the server auto-fits 4096/2048/1024 by the encoder's measured VRAM (15% rule) - 4096 on these cards, which downscales 4K to ~2380x1344. The Qwen3.8-Flash-Next strata reference (`VISION_TOKENS=8192`) is **not** enough here: its tower is 1 token per 1024 px (patch 16), GLM's is ~30% denser |
 | `VISION_FOOTPRINT_MB=4711` | the episode's other half: the encoder's VRAM lend. The server sizes it from `maya-vision --measure`, whose warm-up is a fixed 2048x2048 picture (**5,329 tokens** here), so at 12288 the measurement covers only half a 4K picture's patches and under-covers the peak by ~750 MiB - the encoder then dips into the monitor reserve (28-35 MiB free at a 4K turn). The entrypoint pins the cached footprint to **4711 MiB** (a real 4K picture's peak measured ~4.14 GB plus slack) under the key the server would use, so the engine lends ~4.6 GiB from the expert pool's tail only while a picture encodes: the 4K turn then keeps **1164 MiB** free on the monitor card and the reserve stays 1200 (the monitor pool keeps 2,265 experts, +90 over the 1950 reserve, back to the 1.1.55 level). Drop the pin when the upstream warm-up scales with the budget ([notes/TODO.md](../../notes/TODO.md)) |
 
@@ -388,6 +390,7 @@ mmproj at `/data/vision/<name>`. The mmproj's container path is load-bearing: it
 | `MAYA_NC_BATCH_MAX=4096` | the prefill row group. The HIP auto pick is capped at 1024 (fit-checked) and an explicit value bypasses that cap: 1024 → 2048 buys +11 % pp, 2048 → 4096 +4 % more (512 costs −20 %). The workspace is ~300 MiB/card per doubling and is **not** charged to the expert pool (it comes out of the reserve), so the reserve was raised to 2.4 to pay for it at the same ~500 MiB monitor floor. Adopted 2026-12-23: the 40/85 % ladder (out-pct 1) and the full 20/40/60/85 curve (out-pct 10) are in [notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223 |
 | `--mmproj /data/vision/…` | vision enabled, in-engine (`nc_vision`); no `maya-vision`, no `VISION_FOOTPRINT_MB`. The tower caps pictures at **1540 px** (`max_image_size` baked into the mmproj: patch 14 x merge 2 = 28 px/token; a 3840x2160 picture is resized to 1540x868, 1705 vision rows / 1766 prompt tokens). The engine has no flag to raise it, so there is no vision budget knob; the GLM-lane `vision.max_tokens` and the DeepSeek `DS4_VISION_TOKENS` do not apply |
 | `--ablate … --ablate-default off` | refusal direction loaded off by default; the `:ablation` alias turns it on per request (below) |
+| `MAYA_NC_VISION_CACHE_MIB` (unset = auto) | host RAM budget for the vision picture-embedding cache: 1/32 of host RAM clamped 512..4096 MiB, **2,002 MiB on this host** (1.2.44; was a fixed 512 MiB / 64 entries); `0` disables it. Since 1.2.44 a picture whose token span lies wholly inside a reused KV prefix skips vision encoding regardless of cache size |
 | `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer |
 | `MAYA_NC_SLOT_KEEP=1`, `MAYA_NC_SLOT_FILE=/data/maya-nemochonk/slots.ncslots`, `MAYA_NC_SLOT_FILE_MIB=16384`, `MAYA_NC_SLOT_MIB=8192` | session parking: switched-out conversations park in RAM (8 GiB cap; one full 512k f16 slot is ~6 GB) and persist at QUIT to the lane tree's `.ncslots` file (16 GiB cap) |
 

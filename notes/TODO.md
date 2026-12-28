@@ -25,15 +25,7 @@
   + Has ablation support but might need heretic, see https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored then find a way to pack into maya-L format. Should first test if ablation is good enough (the `:ablation` alias is wired on the lane; the quality eval, including thinking-on refusals, is still open). Bad if: 在长思考时拒绝，或者在回答前半段“假装答应但给不出实质内容”
   + Alternative: https://huggingface.co/OBLITERATUS/NemoChonk-Nano-95B-A7B-OBLITERATED-GGUF - the MXFP4 set staged on the runner at /mnt/unenc-xfs2/models/maya/nemochonk-nano-obliteratus (not deployed; decide after the ablation test)
 + Synbad, speed, tool call, reasoning and coding bench for openuncensored deepseek 1214
-+ Maya 1.2.44 deferred knobs (screened or noted at the bump, notes/maya.md 20261228):
-  + NC thinking controls: `MAYA_NC_THINK_OFF=1` (a real thinking-off mode) and the `preserve_thinking=false` /
-    `clear_thinking=true` request fields - screen for agentic clients that should strip reasoning from history.
-  + NC vision picture cache now sizes itself from host RAM (`MAYA_NC_VISION_CACHE_MIB`, 1/32 of RAM clamped to
-    512..4096 MiB; the old cap was a hard 512 MiB / 64 entries) - watch MemAvailable on the NC lane; tune it or
-    set `0` if the budget crowds the host.
-  + CUDA-only opt-ins not screened (our lanes are HIP): `MAYA_NC_Q8_FLOAT`, `MAYA_NC_MTP_DRAFT_VOCAB`,
-    `MAYA_NC_IDX_FAST`/`MAYA_NC_IDX_STRIPE`, `MAYA_NC_HOST_ALLOC=nostall`, `MAYA_NC_LOOKUP_JSON`,
-    `MAYA_NC_RESERVE_COVERS_EXTERNAL`, batched parallel chats with graph replay (`MAYA_NC_BATCH_DRAFT`).
-  + DS4: `MAYA_DS4_PARALLEL_LOOKUP` hit-rate gating (default on, but only active under `--parallel`, which no
-    lane sets) and `MAYA_DS4_DSPARK_AUTO_YIELD` (opt-in); `DS4_STREAM_PRIO=0` is the contingency if the TP pair
-    ever shows the lost-completion wedge #2236 saw on RDNA2.
++ DS4 1.2.44 fresh-key first-start fault (notes/maya.md 20261228): a fresh engine build key starts with no
+  `vram-late.txt` figure and can die once with `Memory access fault by GPU node-2` before self-healing (seen in
+  3/4 no-late starts on 1.2.44; 1.2.40 was 0/3 clean). Candidate upstream issue report to mw00/project-maya;
+  repro scripts `crash1244_tune.sh` / `crash1244_tune_1240.sh` and records are on the runner's tune tree.
