@@ -944,3 +944,31 @@ fixes and an additive `/tokenize` field.
 - **Records**: `/mnt/unenc-xfs/maya/tune/gate1245/` (gates, cold starts, entry/engine logs, health, bits),
   `/mnt/unenc-xfs/maya/tune/ladder1245/` (ladders + vram csv), `/mnt/unenc-xfs/maya/tune/ab1245/` (same-hour A/B
   1.2.44 vs 1.2.45); scripts `gate1245_all.sh`, `ladder1245.sh`, `ab1245.sh`, `ab1245_glm.sh`.
+
+# 20261229 DS4 QUIT slot drain measured: `MAYA_DS4_SLOT_PREFAULT` screen unnecessary
+
+The TODO asked to screen 1.2.45's opt-in `MAYA_DS4_SLOT_PREFAULT` (`MADV_POPULATE_WRITE`, 1/2/4/8 threads) because
+the DS lanes were thought to write ~11 GB of slots at QUIT against `MAYA_ENGINE_QUIT_S=50` / `docker stop -t 120`.
+Measured on the production lane instead; the drain has 5-10× headroom, so the knob and a longer window are both
+unneeded.
+
+- **Method** (production `dsv41f1214-iq2xxs` through llama-swap, stock 1.2.45, fedora-tuf): woke the lane (cold
+  start 22.8 s incl. reading 246 conversations / 14.49 GB), created two 26,281/26,290-token conversations (0.04 GB
+  of KV each, ~1.6 KB/token), then unloaded via llama-swap's `GET /unload` - the same `cmdStop:
+  docker stop -t 120` path a switch-away takes - timed with `docker events` TimeNano and
+  `docker logs --timestamps`.
+- **Drain**: SIGTERM -> process dead in **1.06 s**. The engine logged the QUIT save per conversation as
+  "saved a 26290-token conversation (0.04 GB in RAM in 0.0 s)" and "wrote 2 conversation(s) to
+  /data/pack/maya-ds4/slots"; both 37.9 MB `.bin` files hit the disk within the same second. Second data point:
+  the 13:16 stop the same day wrote 1.22 GB (4 conversations, 212-430 MB each), all mtimes inside one second ->
+  **≥1.2 GB/s** effective write throughput on the 980 PRO NVMe. No fault-bound behavior at either scale.
+- **Ceiling**: the QUIT flush can never exceed the RAM conversation tier (6.44 GB on this lane): LRU states spill
+  to the folder during the session, and clean disk-tier slots are not rewritten - a stop with nothing dirty wrote
+  0 bytes (observed). Worst case 6.44 GB at the measured ≥1.2 GB/s is ~5.5 s; even the TODO's ~11 GB figure would
+  be ~9 s - both far inside the 50 s engine budget and the 120 s docker window.
+- **Integrity**: after the drain the lane reloaded and read 248 conversations (14.57 GB) cleanly (the load-time
+  `.bin`/`.meta` validation passed). Test conversations and temp files were removed afterwards; the store is back
+  to 246 conversations / 13.87 GB.
+- **Decision**: no prefault screen, no llama-swap window change. If a future drain ever regresses, the engine's
+  own QUIT lines in `docker logs` ("sessions: wrote N conversation(s)...", the per-save GB and seconds) show it
+  without a bench.
