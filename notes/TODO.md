@@ -25,10 +25,6 @@
   + Has ablation support but might need heretic, see https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored then find a way to pack into maya-L format. Should first test if ablation is good enough (the `:ablation` alias is wired on the lane; the quality eval, including thinking-on refusals, is still open). Bad if: 在长思考时拒绝，或者在回答前半段“假装答应但给不出实质内容”
   + Alternative: https://huggingface.co/OBLITERATUS/NemoChonk-Nano-95B-A7B-OBLITERATED-GGUF - the MXFP4 set staged on the runner at /mnt/unenc-xfs2/models/maya/nemochonk-nano-obliteratus (not deployed; decide after the ablation test)
 + Synbad, speed, tool call, reasoning and coding bench for openuncensored deepseek 1214
-+ DS4 1.2.44 fresh-key first-start fault (notes/maya.md 20261228): a fresh engine build key starts with no
-  `vram-late.txt` figure and can die once with `Memory access fault by GPU node-2` before self-healing (seen in
-  3/4 no-late starts on 1.2.44; 1.2.40 was 0/3 clean). Candidate upstream issue report to mw00/project-maya;
-  repro scripts `crash1244_tune.sh` / `crash1244_tune_1240.sh` and records are on the runner's tune tree.
 + Screen `MAYA_DS4_SLOT_PREFAULT` (opt-in since Maya 1.2.45, default off): parallel first-touch
   (`MADV_POPULATE_WRITE`, 1/2/4/8 threads) of fresh >32 MiB buffers before saving DS4 slot snapshots. Our DS
   lanes write ~11 GB of slots at QUIT, so it may shorten the drain against `MAYA_ENGINE_QUIT_S=50` /

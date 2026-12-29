@@ -852,3 +852,95 @@ before this bump) was included in the verification.
   logs), `/mnt/unenc-xfs/maya/tune/ladder1244/` (ladders + vram csv), `/mnt/unenc-xfs/maya/tune/ab1244/`
   (same-hour A/B 1.2.40 vs 1.2.44), `/mnt/unenc-xfs/maya/tune/crash1244/` + `crash1244_1240/` +
   `glm_det1244/` (crash and determinism experiments), tune tree `/mnt/unenc-xfs/maya/dsv41f1214-iq2xxs-tune`.
+
+# 20261229 Maya 1.2.45: stability/parsing wave (DS4 light_set fence + engram check, NC tool-call/MTP dedup), parity
+
+Current deployed version (`v1.2.45`, commit `db0d0a23bd89298e04249e95fef00c9a44aa09bc`, 42 commits over `1.2.44`;
+deployed in `deploy/llama-swap.config.yaml` at commit `4876570`). Small stability/parsing release: most of the
+window targets Hy4.1 (not built) and Qwen4 (no lane); our paths get DS4 stability fixes, NemoChonk parsing/dedup
+fixes and an additive `/tokenize` field.
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100`, digest
+    `sha256:c90477b870ac7c045f855c2e1239a5c9a9659e136e15fcb4019fbb3bea11dd65` (30,377,376,691 B on fedora-tuf; CI
+    run `52444353864` / job `162234911135`).
+  - Build: CI docker build step ~29 min 20 s (03:59:20 -> 04:28:40; 1.2.44: ~33 min 11 s), push ~21 s; engine
+    layer 20 min 43 s, vision layer 7 min 34 s.
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…` (setup.py pin matches; the
+    workflow gate passed), the hipBLASLt table (`gfx1100-glm-hipblaslt-100202.txt`, 62 rows), `setup.py`
+    `PY_PACKAGES`, `tools/nemochonk/download.json` digests, session ABI `0.1.27` (`project(maya VERSION 0.1.27)`
+    unchanged), `src/core` (GLM engine) and `tools/vision` untouched. `maya-ds4 --version`:
+    `maya-ds4 1.2.45 (build db0d0a23…)`. Workflow smoke tests all OK (stamps: engines `9fbf60bd…`, vision
+    `54e7b20d…`).
+- **Diff classification (82 files, +4,013/−427; 42 commits, v1.2.44→v1.2.45)**:
+  - **`maya-ds4`**: `#2308`/`#2325` event-fence `light_set`'s 16-slot compact-expert host ring (a staging slot
+    could be overwritten while its async H2D copy was still in flight), function-local-static teardown, allocation
+    retry throttling with sticky CUDA/HIP error clearing and one warning per device (the GEMM-tile fallback when
+    the light scratch allocation fails); `#2157` validates `engram.bin` header and geometry against `ds4.txt` at
+    load (vocab/layers match, layer ids in range and unique, eg table present); `#2298` opt-in
+    `MAYA_DS4_SLOT_PREFAULT` (1/2/4/8 threads, `MADV_POPULATE_WRITE` before saving slot snapshots, default off;
+    TODO screen); `#2249` extracts the `DS4_MARKOV_Q8` default rule into a unit-tested header - docs-only, the
+    default-on rule existed since 1.2.34 and stays inert on our lanes (n_mtp=0). Off-path: `#2050` remote-helper
+    shm cleanup (no helper), `#2311` Windows memcpy, `#2183` CUDA 12.0 Volta, RDNA4 pf gate (maya-hy4-only;
+    gfx1100 still resolves opt=4).
+  - **GLM (`maya`)**: engine sources untouched (`src/core` absent from the diff) - defaults carry over (sl1b2,
+    RDNA3 dense GEMVs, hipBLASLt `100202`, int8 KV); zero `glm stall:`, no `glm hc: ... refused`.
+  - **NemoChonk (`maya-nemochonk`)**: `#2290` preserves valid sibling `[TOOL_CALLS]` entries when another call in
+    the turn has malformed JSON args (serve/frontend.py); `#2299` MTP embedding dedup accepts 2D/4D tensor pairs
+    (`same_tensor_bytes` drops the n_dims equality, compares per-dim; counts unchanged on this lane); `#2314`
+    striped-conversation merged-step guard and `#2283` opt-in `MAYA_NC_BATCH_FIT_CONVS=1` are gated on knobs we
+    don't deploy. CUDA VMM `CUDA_VERSION` guard is compile-time (no HIP behavior change).
+  - **Server**: `/tokenize` gains an additive `count` (media expansion) and `max_model_len`; the GLM lane's
+    on-demand maya-vision counts from its cache or a 28×28 patch-grid estimate capped at `max_tokens` (12,288) and
+    is never started; `#2032` mixed-GPU fallback/`maya-ds4` helper guard (no mixed pair here). Qwen4 (no lane):
+    Xe1 SYCL SG16, draft-calibration persistence, shard hashes. Hy4 (not built): the DFly2 shadow-KV and
+    RDNA/TP tweaks are all off our build.
+  - **Lossy-default audit**: no new lossy default on any deployed serving path. `DS4_MARKOV_Q8` default-on is not
+    new (since 1.2.34, already in 1.2.44), docs-only here, and inert (n_mtp=0); both new knobs are opt-in and off.
+- **Verification (4 production lanes through llama-swap, stock 1.2.45, 2026-12-29)**:
+  - Lanes: `dsv41f1214-iq2xxs`, `dsv41f1214-iq2xxs-openuncensored`, `glm-5.3-flash-iq2s`,
+    `nemochonk-nano-mxfp4`.
+  - Gates: 6/6 `gate.py` + `gate4k.py` on all four lanes; GLM and NC `:ablation` aliases also 6/6 + 4K. 4K
+    `prompt_tokens`: 1,146 both DS lanes, 10,579 GLM plain+alias, 1,766 NC plain+alias. Health version `1.2.45` on
+    every lane.
+  - Cold starts: 24.5 / 26.0 / 36.1 / 35.5 s (ds / ou / glm / nc; 1.2.44: 23.0 / 25.0 / 34.1 / 34.6 s); NC engine
+    `ready in 21.82 s` (1.2.44: 21.71 s).
+  - Live configs: no diff line on any lane.
+  - Slots preserved: ds 242 conv / 13.22 GB, ou 5 / 1.28 GB, glm 4 / 9.57 GB, nc 3 conversations from
+    `slots.ncslots`.
+  - Reserves: DS fresh-key first start ran clean (no crash, 1/1 - the 1.2.44 fault did not reproduce; the tune-tree
+    1.2.45 A/B arm also ran clean on a fresh key): vanilla free 1,620 / 1,608 MiB (reserve 1,664; late 0 at
+    plan), adaptation warnings stepped 96→192→256→384→416 and the new build key recorded late 416/416; 4,548 VRAM
+    experts (2,358 + 2,190) and 4,169 RAM-store experts. ou first start free 1,616 / 1,618; late 416/384 (03:00
+    416, 09:00 384). GLM late 352/352 beside 1,200/650 (1.2.44: 320/288), split `[0,24)`/`[24,45)+MTP`, int8 KV,
+    16K chunks, prestage 160, borrow 4,923 / 5,537 MB, vision footprint pinned 4,711 MiB; zero
+    `glm stall:`/`refused`. NC experts 8,308 VRAM / 6,028 RAM (unchanged vs 1.2.44), picture cache 2,002 MiB;
+    tool-call gate passes (the `#2290` parser path).
+  - Answer identity: DS 1214 on `f2f6256f…` / off `2665db3a…` (thinking-off canonical; thinking-on hit the
+    documented near-tie variant `f2f6256f…` here - 1.2.44 recorded `63cc0a7d…`); ou on `fe141478…` / off
+    `2665db3a…` (new on variant: the probe body diverges on a near-tie variable name, `ps` vs `out`, as seen
+    across versions); GLM `f8e30bbe…` (the bimodal probe's non-canonical branch - 1.2.44 saw 2×9eec + 2×f8e3 over
+    4 probes); NC `781ffb05…` / off `34e55308…` (both canonical).
+- **512K ladder (production lanes through llama-swap, out 1 %, `cache_n` 0 on every DS rep; NC `cache 13` =
+  template wrapper as before)**:
+  - **DS 1214 (2 reps)**: 40 % pp **1,305.05** / tg **33.75** (reps 1,289.40 / 1,320.70 pp, 33.50 / 34.00 tg);
+    85 % pp **1,130.50** / tg **32.80** (1,117.30 / 1,143.70, 32.90 / 32.70). vs 1.2.44 (1,317.55 / 33.30 and
+    1,175.95 / 33.35): −0.9 % / −3.9 % pp, +1.4 % / −1.6 % tg (A/B below). Floors 1,331 / 592 MiB,
+    `MemAvailable` min 12.66 GiB, swap min 68.5 GiB (72.7 -> 68.5, zram, ambient).
+  - **GLM (1 rep)**: 40 % pp **1,155.40** / tg **20.00** (accept 0.766); 85 % pp **1,168.90** / tg **18.40**
+    (accept 0.7408). vs 1.2.44 (1,153.90 / 19.70 and 1,237.50 / 21.60, accept 0.7586 / 0.7884): 40 % parity;
+    85 % inside the unchanged engine's run-to-run spread (good acceptance on 1.2.44's 85 % rep). Floors
+    577 / 383 MiB, `MemAvailable` min 11.05 GiB, swap min 69.8 GiB.
+  - **NC (2 reps)**: 40 % pp **1,816.60** / tg **49.70** (accept 0.5428); 85 % pp **1,580.00** / tg **45.60**
+    (accept 0.5675). vs 1.2.44 (1,818.20 / 49.85 and 1,582.15 / 43.05): pp parity, tg +5.9 % at 85 % (accept
+    0.5675 vs 0.5179). Floors 819 / 219 MiB (card1 dip mid-ladder at t=870 s, above the 200 target),
+    `MemAvailable` min 27.71 GiB, swap flat.
+- **Same-hour A/B (52K pp probe, alternating direct containers on the tune trees)**:
+  - DS (1.2.44 vs 1.2.45): 1.2.44 `1046.1 / 1044.9` (mean 1,045.5) vs 1.2.45 `1047.7 / 1048.2` (mean 1,048.0) =
+    +0.2 %, tg 11.2-12.8 vs 12.6 both = parity; confirms the 85 % ladder delta was host noise. The 1.2.45 arms
+    ran clean on the tune tree's fresh build key (no late figure yet).
+  - GLM: 1.2.44 `865.5 / 872.1` (mean 868.8) vs 1.2.45 `866.8 / 867.3` (mean 867.1) = −0.2 %, tg 9.6 vs 9.5-9.6
+    = parity.
+- **Records**: `/mnt/unenc-xfs/maya/tune/gate1245/` (gates, cold starts, entry/engine logs, health, bits),
+  `/mnt/unenc-xfs/maya/tune/ladder1245/` (ladders + vram csv), `/mnt/unenc-xfs/maya/tune/ab1245/` (same-hour A/B
+  1.2.44 vs 1.2.45); scripts `gate1245_all.sh`, `ladder1245.sh`, `ab1245.sh`, `ab1245_glm.sh`.

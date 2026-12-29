@@ -282,14 +282,15 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 
 `--reserve-mib 1664` is the headroom knob, not a speed knob: the engine subtracts it per GPU before placing
 experts. Since 1.1.73 (#1026) the reserve is kept free for the whole run, and the engine's measured post-pool
-allocations (`late`, from `<pack>/vram-late.txt`, keyed per GPU, pack, settings and engine build stamp: 384 MiB
-a card for the 1.2.44 build; a new build re-measures it on its first start) are kept **beside** it from the next
-start - with it kept, free-with-loaded reads ~2,000 MiB a card (reserve 1,664 + 384 `late`) and the pool places
-~4,467 experts; without it the first start of a freshly built image falls to ~1,294 MiB free over the first
-requests and the engine can die once with a GPU memory access fault before the server restarts it and saves the
-figure (first seen on 1.2.44; notes/maya.md 20261228; tune tree `crash1244/`). Earlier: 64 MiB a card at load,
-416 after 512k serving (notes/maya.md 20261123/20261128/20261203). Raising it still costs ~12 experts a card
-per 100 MiB; lowering it eats the desktop's headroom first.
+allocations (`late`, from `<pack>/vram-late.txt`, keyed per GPU, pack, settings and engine build stamp: 416 MiB
+a card for the 1.2.45 build, 384 on 1.2.44; a new build re-measures it on its first start) are kept **beside** it
+from the next start - with it kept, free-with-loaded reads ~2,000 MiB a card (reserve 1,664 + 416 `late`) and
+the pool places ~4,460 experts; without it the first start of a freshly built image falls to ~1,294 MiB free
+over the first requests and the engine can die once with a GPU memory access fault before the server restarts it
+and saves the figure (first seen on 1.2.44, not on the 1.2.45 first start; notes/maya.md 20261228/20261229; tune
+tree `crash1244/`). Earlier: 64 MiB a card at load, 416 after 512k serving (notes/maya.md
+20261123/20261128/20261203). Raising it still costs ~12 experts a card per 100 MiB; lowering it eats the
+desktop's headroom first.
 
 ### The GLM lane (Maya-M)
 
@@ -332,7 +333,7 @@ write only appears on a setup/pack rebuild); each bump's kept conversations and 
 
 Bump verification (the functional gates, cold starts, live-config equality, reserve honesty, slot outcomes,
 answer-identity hashes, 512k ladders and the opt-in knob screens behind every number above) is recorded per bump
-in [notes/maya.md](../../notes/maya.md): 1.2.44 on 20261228, 1.2.40 on 20261225, 1.2.35 on 20261222, 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
+in [notes/maya.md](../../notes/maya.md): 1.2.45 on 20261229, 1.2.44 on 20261228, 1.2.40 on 20261225, 1.2.35 on 20261222, 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
 before it 20261104-20261211.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
