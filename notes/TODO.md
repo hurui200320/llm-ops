@@ -29,3 +29,7 @@
   `vram-late.txt` figure and can die once with `Memory access fault by GPU node-2` before self-healing (seen in
   3/4 no-late starts on 1.2.44; 1.2.40 was 0/3 clean). Candidate upstream issue report to mw00/project-maya;
   repro scripts `crash1244_tune.sh` / `crash1244_tune_1240.sh` and records are on the runner's tune tree.
++ Screen `MAYA_DS4_SLOT_PREFAULT` (opt-in since Maya 1.2.45, default off): parallel first-touch
+  (`MADV_POPULATE_WRITE`, 1/2/4/8 threads) of fresh >32 MiB buffers before saving DS4 slot snapshots. Our DS
+  lanes write ~11 GB of slots at QUIT, so it may shorten the drain against `MAYA_ENGINE_QUIT_S=50` /
+  `docker stop -t 120`; measure QUIT time and slot-file integrity on a tune tree before touching the lanes.
