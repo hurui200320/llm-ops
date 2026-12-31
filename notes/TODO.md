@@ -25,4 +25,8 @@
   + Has ablation support but might need heretic, see https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored then find a way to pack into maya-L format. Should first test if ablation is good enough (the `:ablation` alias is wired on the lane; the quality eval, including thinking-on refusals, is still open). Bad if: 在长思考时拒绝，或者在回答前半段“假装答应但给不出实质内容”
   + Alternative: https://huggingface.co/OBLITERATUS/NemoChonk-Nano-95B-A7B-OBLITERATED-GGUF - the MXFP4 set staged on the runner at /mnt/unenc-xfs2/models/maya/nemochonk-nano-obliteratus (not deployed; decide after the ablation test)
 + Synbad, speed, tool call, reasoning and coding bench for openuncensored deepseek 1214
++ Re-test the NemoChonk lane on the first Maya release with the 1.2.48 workspace-planner fix (upstream #2439:
+  prompt batch 4096 -> 16 on non-TP layer-split, pp 154 vs 1,817 t/s, 85% watchdog exit 4; lane parked on the
+  1.2.45 image, notes/maya.md 20261231): then run the NC gates + 512k ladder, the MAYA_NC_ZIPF_ALLOC default-vs-0
+  A/B (uncompleted) and a tight-vision check of 1.2.48's on-demand vision VRAM lend.
 

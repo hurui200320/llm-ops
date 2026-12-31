@@ -18,8 +18,10 @@ model (or uses files you already have), builds its pack and serves. Historical c
 ## Pins
 
 Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100` (Maya `v1.2.48`, GLM + DeepSeek + Qwen4 +
-NemoChonk engines, `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
-[notes/maya.md](../../notes/maya.md).
+NemoChonk engines, `gfx1100`). The DeepSeek and GLM lanes run this image; the NemoChonk lane stays on
+`ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100` until the 1.2.48 prompt-batch planner regression is fixed
+upstream (issue #2439; notes/maya.md 20261231). The workflow `env:` block pins the build inputs; the image digest of
+each build is in [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
 | --- | --- |
@@ -282,13 +284,13 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 
 `--reserve-mib 1664` is the headroom knob, not a speed knob: the engine subtracts it per GPU before placing
 experts. Since 1.1.73 (#1026) the reserve is kept free for the whole run, and the engine's measured post-pool
-allocations (`late`, from `<pack>/vram-late.txt`, keyed per GPU, pack, settings and engine build stamp: 416 MiB
-a card for the 1.2.45 build, the latest measured; a new build re-measures it on its first start) are kept **beside** it
-from the next start - with it kept, free-with-loaded reads ~2,000 MiB a card (reserve 1,664 + 416 `late`) and
-the pool places ~4,460 experts; without it the first start of a freshly built image falls to ~1,294 MiB free
+allocations (`late`, from `<pack>/vram-late.txt`, keyed per GPU, pack, settings and engine build stamp: 384 MiB
+a card for the 1.2.48 build, 416 on the openuncensored lane; a new build re-measures it on its first start) are kept **beside** it
+from the next start - with it kept, free-with-loaded reads ~2,000 MiB a card (reserve 1,664 + 384 `late`) and
+the pool places ~4,550 experts; without it the first start of a freshly built image falls to ~1,294 MiB free
 over the first requests and the engine can die once with a GPU memory access fault before the server restarts it
-and saves the figure (first seen on 1.2.44, not on the 1.2.45 first start; notes/maya.md 20261228/20261229; tune
-tree `crash1244/`). Earlier: 64 MiB a card at load, 416 after 512k serving (notes/maya.md
+and saves the figure (first seen on 1.2.44, not on the 1.2.45 or 1.2.48 first starts; notes/maya.md
+20261228/20261229/20261231; tune tree `crash1244/`). Earlier: 64 MiB a card at load, 416 after 512k serving (notes/maya.md
 20261123/20261128/20261203). Raising it still costs ~12 experts a card per 100 MiB; lowering it eats the
 desktop's headroom first.
 
@@ -371,7 +373,10 @@ part), and tg is this lane's weak axis.
 
 One NemoChonk lane, the lossless Maya-L MXFP4 repack (MXFP4 routed experts + BF16 dense, inline MTP) of
 NemoChonk-Nano-95B-A7B-Preview (Mistral 5 Nano): `configs/nemochonk-nano-mxfp4/maya-nemochonk-mxfp4-hip.json`
-(llama-swap `nemochonk-nano-mxfp4`), on the `maya-nemochonk` engine. There is no pack and no `maya-vision`: the
+(llama-swap `nemochonk-nano-mxfp4`), on the `maya-nemochonk` engine, **pinned to the `1.2.45-rocm-gfx1100` image**:
+1.2.48's workspace planner shrinks this lane's prompt batch from 4096 to 16 rows on its 2-GPU layer-split config
+(pp 154 vs 1,817 t/s, 85% ladder watchdog exit 4; upstream issue #2439), so the lane stays on 1.2.45 until a
+release carries the fix ([notes/maya.md](../../notes/maya.md) 20261231). There is no pack and no `maya-vision`: the
 engine reads the two GGUF shards in place (`--model <shard 1>`) and runs the BF16 mmproj itself (`nc_vision`, on
 demand on GPU 0, 0 MiB resident between pictures). The one-time setup (2026-12-22, the SETUP pattern above)
 extracted the tokenizer from shard 1, verified the mmproj against the image's `tools/nemochonk/download.json`
@@ -385,16 +390,14 @@ mmproj at `/data/vision/<name>`. The mmproj's container path is load-bearing: it
 | --- | --- |
 | `--max-context 524288` | 512k context (a supported setup context; the model's trained context is 1M) |
 | `--kv f16` | **F16 KV pinned explicitly** (the no-lossy-optimization rule). The engine default is already F16, and its `--kv auto` stays F16 to 512K and switches to Q8 only past it; the explicit pin keeps that independent of the default. Engine log at load: `context 524288, kv f16 (f16) 5.62 GiB at the full context` |
-| `--gpus 0,1`, `--reserve-gb 2.4` | both cards, layer split (auto resolves to `GPU0:18L GPU1:22L`; ROCm GPU0 = the monitor card `/sys card1`, GPU1 = the headless `/sys card0`). Maya-L is 60 GB of weights on 2x24 GiB: 8307 routed experts live in VRAM and 6029 in the host RAM tier (CPU-computed), 0 on SSD (all 14336 resident). The reserve is the VRAM headroom knob and **symmetric per card** (no per-card knob in the engine): the setup's 3.0 left the serving plateau at ~2.1 GiB/card; 2.4 plus the batch workspace below lands free-with-loaded at ~500 MiB on the monitor card and ~530 MiB on the headless card through a 512k ladder, with a ~370 MiB transient dip on the monitor card during a 4K in-engine vision encode (the encoder runs on GPU0, 6 s, then returns; on 1.2.48 the encode borrows through the vision-lend row below instead, re-measured with the 1.2.48 verification). 3.0 → 1.45 (before the batch change) bought +960 VRAM experts and +4 % pp ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223) |
+| `--gpus 0,1`, `--reserve-gb 2.4` | both cards, layer split (auto resolves to `GPU0:18L GPU1:22L`; ROCm GPU0 = the monitor card `/sys card1`, GPU1 = the headless `/sys card0`). Maya-L is 60 GB of weights on 2x24 GiB: 8307 routed experts live in VRAM and 6029 in the host RAM tier (CPU-computed), 0 on SSD (all 14336 resident). The reserve is the VRAM headroom knob and **symmetric per card** (no per-card knob in the engine): the setup's 3.0 left the serving plateau at ~2.1 GiB/card; 2.4 plus the batch workspace below lands free-with-loaded at ~500 MiB on the monitor card and ~530 MiB on the headless card through a 512k ladder, with a ~370 MiB transient dip on the monitor card during a 4K in-engine vision encode (the encoder runs on GPU0, 6 s, then returns). 3.0 → 1.45 (before the batch change) bought +960 VRAM experts and +4 % pp ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223) |
 | `--ram-gb 32` | host RAM expert tier budget (KV RAM is subtracted from it). The setup leaves `--ram-gb auto` on discrete AMD, which sizes the tier from `MemAvailable` (~43 GB on this 62 GB host); explicit 32 keeps host headroom for the desktop. `MAYA_NC_MMAP_EXPERTS=1` (zero-copy OS-cached residency, 0 RAM experts) is the alternative arm if RAM pressure returns ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261222) |
 | `--drafting auto` | built-in MTP drafter (the setup default on multi-GPU HIP): MTP + n-gram lookup, adaptive verify window ≤ 8 and a self-planned confidence cutoff. `--spec-min-p 0.7`, `MAYA_NC_DRAFT_PROG_CONF=1` and the CPU-lane variants were screened and stay off (2026-12-23) |
 | `MAYA_NC_BATCH_MAX=4096` | the prefill row group. The HIP auto pick is capped at 1024 (fit-checked) and an explicit value bypasses that cap: 1024 → 2048 buys +11 % pp, 2048 → 4096 +4 % more (512 costs −20 %). The workspace is ~300 MiB/card per doubling and is **not** charged to the expert pool (it comes out of the reserve), so the reserve was raised to 2.4 to pay for it at the same ~500 MiB monitor floor. Adopted 2026-12-23: the 40/85 % ladder (out-pct 1) and the full 20/40/60/85 curve (out-pct 10) are in [notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223 |
 | `--mmproj /data/vision/…` | vision enabled, in-engine (`nc_vision`); no `maya-vision`, no `VISION_FOOTPRINT_MB`. The tower caps pictures at **1540 px** (`max_image_size` baked into the mmproj: patch 14 x merge 2 = 28 px/token; a 3840x2160 picture is resized to 1540x868, 1705 vision rows / 1766 prompt tokens). The engine has no flag to raise it, so there is no vision budget knob; the GLM-lane `vision.max_tokens` and the DeepSeek `DS4_VISION_TOKENS` do not apply |
-| vision VRAM lending (new in 1.2.48) | the encoder stays on demand (0 MiB resident between pictures), and since 1.2.48 its VRAM is also borrowed only for the encode: when the expert pool is tight the engine demotes GPU-resident experts to their host backing buffers for the picture turn (discrete HIP reads them back over SDMA, no SSD ring) and restores them before text generation continues, so text tg after a picture keeps the pre-picture expert residency. Automatic, no knob; the reserves are preserved and an image request that cannot fit recovers cleanly. Measured with the 1.2.48 verification: [notes/maya.md](../../notes/maya.md) 20261231 |
 | `--ablate … --ablate-default off` | refusal direction loaded off by default; the `:ablation` alias turns it on per request (below) |
 | `MAYA_NC_VISION_CACHE_MIB` (unset = auto) | host RAM budget for the vision picture-embedding cache: 1/32 of host RAM clamped 512..4096 MiB, **2,002 MiB on this host** (1.2.44; was a fixed 512 MiB / 64 entries); `0` disables it. Since 1.2.44 a picture whose token span lies wholly inside a reused KV prefix skips vision encoding regardless of cache size |
-| `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer. Since 1.2.48 the profile file is written via safe replacement (a staged write, so an interrupted save cannot truncate it) |
-| `MAYA_NC_ZIPF_ALLOC` (default on since 1.2.48) | VRAM expert-slot placement: greedily allocates the slots across layers by marginal hit-probability per byte from the profile's hit data, keeping a safe floor per layer so flatter layers retain core experts (quality-neutral, placement only). `0` restores the pre-1.2.48 placement. The default-vs-`0` A/B is part of the 1.2.48 verification: [notes/maya.md](../../notes/maya.md) 20261231 |
+| `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer |
 | `MAYA_NC_SLOT_KEEP=1`, `MAYA_NC_SLOT_FILE=/data/maya-nemochonk/slots.ncslots`, `MAYA_NC_SLOT_FILE_MIB=16384`, `MAYA_NC_SLOT_MIB=8192` | session parking: switched-out conversations park in RAM (8 GiB cap; one full 512k f16 slot is ~6 GB) and persist at QUIT to the lane tree's `.ncslots` file (16 GiB cap) |
 
 Bring-up and verification (2026-12-22, stock 1.2.35): the 1.2.33 image could not load the RAM tier in reasonable

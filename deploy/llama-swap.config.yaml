@@ -616,6 +616,10 @@ models:
   # RAM expert tier (auto would size ~43 GB on this 62 GB host), MAYA_NC_BATCH_MAX=4096 (prefill row
   # group; auto caps at 1024), MTP drafting auto, session parking via MAYA_NC_SLOT_* in the config
   # env (notes/nemochonk/nano-95b-preview.md 20261223).
+  #
+  # Pinned to the 1.2.45 image: 1.2.48's workspace planner shrinks the prompt batch from 4096 to 16 rows on
+  # this 2-GPU layer-split lane (pp 154 vs 1817 t/s, 85% ladder watchdog exit 4; upstream issue #2439).
+  # Re-test on the first release with the fix (notes/maya.md 20261231).
   "nemochonk-nano-mxfp4":
     name: "NemoChonk Nano 95B-A7B Maya-L MXFP4"
     description: "524288 ctx, maya-nemochonk, f16 KV, vision (in-engine BF16 mmproj, picture cap 1540 px), MTP drafting, 32 GB RAM expert tier, :ablation alias"
@@ -627,7 +631,7 @@ models:
         -v /mnt/unenc-xfs2/models/maya/nemochonk-nano-maya-l/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf:/data/vision/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf:ro
         -v /mnt/unenc-xfs/llm-ops/deploy/maya/configs/nemochonk-nano-mxfp4:/repo-configs-nc:ro
         -e CONFIG_SRC=/repo-configs-nc
-        ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100
+        ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100
     cmdStop: docker stop -t 120 ${MODEL_ID}
     proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /health

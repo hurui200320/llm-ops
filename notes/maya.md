@@ -972,3 +972,101 @@ unneeded.
 - **Decision**: no prefault screen, no llama-swap window change. If a future drain ever regresses, the engine's
   own QUIT lines in `docker logs` ("sessions: wrote N conversation(s)...", the per-save GB and seconds) show it
   without a bench.
+
+# 20261231 Maya 1.2.48: DS/GLM parity on 1.2.48; NC prompt-batch planner regression parks the NC lane on 1.2.45
+
+Current deployed versions: `v1.2.48` on the DeepSeek (1214, 1214-openuncensored) and GLM lanes; the NemoChonk lane
+stays on `v1.2.45` (deployed in `deploy/llama-swap.config.yaml` at commit `f24caa3`, NC lane pinned back the same
+day). The window is NemoChonk-only upstream (v1.2.46/v1.2.47/v1.2.48, all 2026-12-29): the DS4 and GLM engines are
+untouched, and 1.2.48's new workspace planner shrinks our NC lane's prompt batch from 4096 to 16 rows (pp 154 vs
+1,817 t/s at 512k; 85% ladder rep watchdog exit 4). Upstream issue #2439 reports the same on 3x 3090 (Nemochonk
+95B L). The NC lane runs its verified 1.2.45 image until a release carries the fix.
+
+- **Active image pins**:
+  - Image: `ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100`, digest
+    `sha256:13e574cf21b05bccd533431b766620a75f95577b27ab5169be047956e83522c9` (30,378,775,181 B on fedora-tuf; CI
+    run `52940138577` / job `163904022858`).
+  - Image still deployed for the NC lane: `ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100`, digest
+    `sha256:c90477b870ac7c045f855c2e1239a5c9a9659e136e15fcb4019fbb3bea11dd65` (verified 20261229 below).
+  - Build: CI docker build step ~25 min 35 s (09:36:24 -> 10:01:59; 1.2.45: ~29 min 20 s), push ~24 s; engine
+    layer 1050.4 s (17.5 min), vision layer 435.5 s (7.3 min).
+  - Unchanged invariants: ROCm `7.2.1-complete` (`3db551c4…`), `llama.cpp` `3cf03257…` (setup.py pin matches;
+    workflow gate passed), the hipBLASLt table (`gfx1100-glm-hipblaslt-100202.txt`), session ABI `0.1.27`
+    (`project(maya VERSION 0.1.27)` unchanged), `src/core` (GLM engine) and `src/ds4` untouched.
+    `tools/nemochonk/download.json` bumps the HF revision (`111ec930… -> 77b6990f…`) and adds Maya-XS; the
+    Maya-L/M/S, mmproj and refusal-direction pins (sizes/sha256) are unchanged. Workflow smoke tests all OK.
+- **Diff classification (39 files, +12,636/−715; 3 release commits, v1.2.46-v1.2.48)**:
+  - **DS4 (`maya-ds4`)**: untouched; observed parity only (below).
+  - **GLM (`maya`)**: untouched (`src/core` absent from the diff); observed parity only.
+  - **NemoChonk (`maya-nemochonk`)**: v1.2.46 adds Maya-XS (`IQ2_XXS` experts + `Q6_K/Q4_K` dense, 28.44 GB,
+    8 GB GPU tier, opt-in; not adopted), the multi-GPU `T_Q6_K` embedding gather branches (TP>=2; applies to
+    Maya-XS's Q6_K embeddings, Maya-L is BF16 dense so inert here) and external `--mtp` Mistral-native mapping
+    (builtin MTP here); v1.2.47 adds non-WMMA CUDA prefill acceleration (guarded `!defined(MAYA_USE_HIP)`, Pascal
+    scoped; gfx1100 has_wmma=true), IQ2 hybrid CPU+GPU expert acceleration (`nc_iq_gpu.cu`/`nc_cpu_iq_moe.cpp`,
+    IQ quants only), the tightened GPU VRAM planning (new `all_devs_fit_final` recheck of the chosen prompt
+    batch, `MAYA_NC_ZIPF_ALLOC` default-on cross-layer expert-slot allocator, expert-profile safe-replacement
+    writes, `--repeatable` ignores auto profiles) and the `serve` dashboard's `mistral-5-nano` thinking levels
+    (the NC lane `/health` now reports `thinking_levels: [low, high, max]`); v1.2.48 adds on-demand vision VRAM
+    lending and expert restore (`nc_vision_lend_tx.h`, +1,262 lines, with a 1,476-line unit test; `nc_vision.cpp`
+    +273; `vision_vram_lease` in `nc_vision_gpu.cu`; HIP demote mode `HipSdmaAllT` reads host backing buffers
+    over SDMA, no SSD ring; lease only acquires when the GPU encode path's simulated scratch exceeds free VRAM;
+    no new env knob). `maya.py` +1,710 lines: setup/download staging hardening (atomic `.maya-meta`), Maya-XS
+    wiring, nemochonk setup helpers; no config-schema migration (live configs show no diff line on any lane).
+  - **Lossy-default audit**: no new lossy default on any deployed serving path. Maya-XS is opt-in and not
+    adopted; `MAYA_NC_ZIPF_ALLOC` is placement-only (same experts computed; logs est hit 93.8% vs 91.1% uniform
+    on GPU0, 98.7% vs 98.4% on GPU1); the `--kv f16` pin is untouched.
+- **Verification (4 production lanes through llama-swap, stock 1.2.48, 2026-12-31)**:
+  - Lanes: `dsv41f1214-iq2xxs`, `dsv41f1214-iq2xxs-openuncensored`, `glm-5.3-flash-iq2s`,
+    `nemochonk-nano-mxfp4` (the NC checks below ran on 1.2.48 before the pin-back).
+  - Gates: 6/6 `gate.py` + `gate4k.py` on all four lanes; GLM and NC `:ablation` aliases also 6/6 + 4K. 4K
+    `prompt_tokens`: 1,146 both DS lanes, 10,579 GLM plain+alias, 1,766 NC plain+alias. Health version `1.2.48`
+    on every lane. Cold starts: 25.9 / 25.3 / 34.1 / 35.6 s (ds / ou / glm / nc; 1.2.45: 24.5 / 26.0 / 36.1 /
+    35.5 s); NC engine `ready in 21.44 s` (1.2.45: 21.82 s).
+  - Live configs: no diff line on any lane.
+  - Slots preserved: ds 89 conv / 16.85 GB kept (19 not this model's or incomplete, removed; 1.2.45: 242 / 13.22
+    GB), ou 5 / 1.28 GB, glm 4 / 9.57 GB, nc 3 conversations read from `slots.ncslots`.
+  - Reserves: DS fresh-key first start ran clean (no crash, 1/1 - the 1.2.44 fault did not reproduce; also clean
+    on 1.2.45): vanilla free 1,620 / 1,610 MiB (reserve 1,664; late 0 at plan), 4,547 VRAM experts (2,359 + 2,188)
+    and 4,169 RAM-store experts, adaptation warnings stepped 96 -> 256 -> 288 -> 384 and the new build key
+    recorded late 384/384; ou first start free 1,618 / 1,612, late 384/416. GLM late 320/288 beside 1,200/650,
+    split `[0,24)`/`[24,45)+MTP`, int8 KV, 16K chunks, prestage 160, vision footprint pinned 4,711 MiB; zero
+    `glm stall:`/`refused`.
+  - Answer identity: DS 1214 on `74b47625…` / off `2665db3a…` (on is a new near-tie variant: `out, x = [], 2`
+    vs `out = []` + `x = 2`; off canonical); ou on `f2f6256f…` / off `2665db3a…` (the documented near-tie
+    variant `... for p in out:` vs `... if p * p <= x`; off canonical); GLM `f8e30bbe…` (the bimodal probe's
+    non-canonical branch, as 1.2.45); NC `781ffb05…` / off `34e55308…` (both canonical).
+- **NC 1.2.48 observations (before pin-back)**:
+  - Startup placement: `8382-8419 VRAM / 5954-5917 RAM` experts (1.2.45: 8308 / 6028; +74 to +111 VRAM), zipf
+    allocator logs: `GPU0 zipf VRAM alloc (13 layers): min=176 max=430 slots/layer, est hit 93.8% (vs 91.1%
+    uniform)`, `GPU1 (16 layers): min=218 max=368, est hit 98.7% (vs 98.4%)`.
+  - Vision: `gate4k.py` PASS (`prompt_tokens` 1,766) and a max square 2000x2000 (1540x1540, 3,110 prompt
+    tokens) PASS; tg probe 74.5 -> 76.0 -> 74.1 t/s mean (pre / after 4K / after square; flat); no residual
+    vision VRAM; the vision-lend lease did not engage on this lane (no `vision: borrowed ... restored` line; the
+    encode fit in free VRAM plus the shared workspace), so the 1.2.48 feature is untested in practice here.
+    Cold start 31.6 s, engine ready 20.55 s, engine experts 8419 / 5917 in that run.
+  - **Regression**: prompt batch shrunk `4096 -> 16` rows (index batch 1 row) on every start:
+    `nemochonk: shrunk prompt batch from 4096 to 16 rows to stay within VRAM budget and reserve` (gate engine
+    log line 11). 512k ladder (production lane, out-pct 1, 2 reps): 40% pp **153.80** / tg **51.35** (reps
+    153.20/154.40 pp, 49.10/53.60 tg), 85% rep 1 pp **142.50** / tg 41.90, rep 2 failed: HTTP 503, `the engine
+    stopped unexpectedly (exit code 4)` - the watchdog: `request 5 made no progress for 1800.6 s`, stalled at
+    357,693 of 433,787 tokens (wall 18:19:42 -> 21:13:17). 1.2.45 baseline: 40% pp 1,816.60 / tg 49.70; 85% pp
+    1,580.00 / tg 45.60.
+  - **Cause**: the new 1.2.48 recheck `all_devs_fit_final` halves the chosen batch (including the explicit
+    `MAYA_NC_BATCH_MAX=4096` override) against `dev_avail`, which is computed after the expert pool has already
+    filled VRAM to the reserve and then subtracts `reserve_b` + full-context KV state (`kv_need` ~2.6 GiB at
+    512k on GPU0) + `safety` again, leaving ~0 on this non-TP layer-split lane. 1.2.45 had no recheck loop: the
+    `BATCH_MAX` override was applied after the fit check and the 4096-row workspace came out of the reserve (the
+    tuned ~500 MiB free-with-loaded). Probe matrix (direct container, tune tree, 1.2.48): reserve 0.6 and 12,
+    `MAYA_NC_ZIPF_ALLOC=0`, `MAYA_NC_PREFILL_STAGE=0`, `MAYA_NC_WS_ALIAS=1`, `--max-context` 262144 and 131072
+    all still choose batch 16; only `MAYA_NC_GPU_EXPERTS_VRAM=50` restores batch 4096 (index 32) at 7271 VRAM /
+    7065 RAM experts and 5.2-5.7 GiB free per card, while 55 -> 512 rows (7989 VRAM), 56 -> 128 (8130), 57/58 ->
+    16. Upstream #2439 (open, 3x 3090, Nemochonk 95B L, same pp collapse) - not commented (user decision).
+  - **Decision**: NC lane pinned back to `ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100` in
+    `deploy/llama-swap.config.yaml`; DS/OU/GLM lanes on 1.2.48. The `MAYA_NC_ZIPF_ALLOC` on/off A/B could not
+    be completed (unusable at 512k with 16-row batches); retest the NC lane on the first release with the fix,
+    together with the ZIPF A/B and a tight-vision check of the vision VRAM lend (notes/TODO.md).
+- **Records**: `/mnt/unenc-xfs/maya/tune/gate1248/` (gates, cold starts, entry/engine logs, health, bits),
+  `/mnt/unenc-xfs/maya/tune/vision1248/` (vision/lend check, tg pre/mid/post), `/mnt/unenc-xfs/maya/tune/ladder1248/`
+  (the broken 1.2.48 NC ladder), `/mnt/unenc-xfs/maya/tune/probe1248/` (reserve/env/context probes, engine
+  logs); scripts `gate1248_all.sh`, `nc1248_vision.sh`, `ladder1248_nc.sh`, `nc1248_probe.sh`, `zipf1248_arm.sh`
+  (prepared, not run).
