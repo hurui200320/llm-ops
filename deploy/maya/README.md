@@ -1,7 +1,7 @@
 # Maya (AMD / HIP) deployment
 
-The Maya image is **our own build** (pushed by the workflow, tag `1.2.45-rocm-gfx1100`), made by
-[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.45`
+The Maya image is **our own build** (pushed by the workflow, tag `1.2.48-rocm-gfx1100`), made by
+[`.github/workflows/maya-image.yml`](../../.github/workflows/maya-image.yml). It carries Project Maya `v1.2.48`
 with its **GLM-5.3-Flash engine** (`maya`), its **DeepSeek-V4.1-Flash engine** (`maya-ds4`), its **Qwen4-35B-A3B
 engine** (`maya-qwen4moe`), its **NemoChonk engine** (`maya-nemochonk`, Mistral 5 Nano 95B-A7B Preview) and the
 **GPU vision encoder** (`maya-vision`), compiled for **gfx1100** (RX 7900 XT / XTX)
@@ -17,13 +17,13 @@ model (or uses files you already have), builds its pack and serves. Historical c
 
 ## Pins
 
-Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100` (Maya `v1.2.45`, GLM + DeepSeek + Qwen4 +
+Current image: `ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100` (Maya `v1.2.48`, GLM + DeepSeek + Qwen4 +
 NemoChonk engines, `gfx1100`). The workflow `env:` block pins the build inputs; the image digest of each build is in
 [notes/maya.md](../../notes/maya.md).
 
 | Input | Pin |
 | --- | --- |
-| Maya source | `mw00/project-maya` tag `v1.2.45` |
+| Maya source | `mw00/project-maya` tag `v1.2.48` |
 | llama.cpp | commit `3cf03257f219afbe7334045ff7c6a06ac68c627d` (maya's `setup.py` pin; gated by the workflow) |
 | Base image (build + runtime) | `docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete` |
 | GPU arch | `gfx1100` only |
@@ -61,10 +61,10 @@ docker run -d --name maya --init --restart unless-stopped \
   -v /mnt/unenc-xfs/models/maya/<shard folder>:/data/model:ro \
   -e PACK_BUILD=1 \
   -e PORT=8080 -e GPU=0 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100
+  ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100
 ```
 
-`1.2.45-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
+`1.2.48-rocm-gfx1100` is the image's only tag; `ghcr.io/hurui200320/llm-ops-maya:latest` is not published.
 
 - One **data tree per model** (the strata pattern): `/mnt/unenc-xfs/maya/<model name>` holds everything the lane
   derives — the pack, the vision tower, the installed configs (`/data/config/`) — so lanes never share state. The
@@ -131,7 +131,7 @@ docker run -d --name maya-setup --init --rm \
   --ulimit memlock=-1:-1 --shm-size 2g \
   -v /mnt/unenc-xfs/maya/<model name>:/data \
   -e GPU=0 -e CONTEXT=262144 \
-  ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100 \
+  ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100 \
   --setup --backend hip --yes --no-start \
   --model glm-maya-s --gguf-dir /data/models/GLM-5.3-Flash-Maya-S \
   --host 0.0.0.0 --port 8080
@@ -152,7 +152,7 @@ docker logs -f maya-setup    # wait for the setup to finish, then it exits
 ### Serve
 
 ```sh
-docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.45-rocm-gfx1100
+docker run -d --name maya ... ghcr.io/hurui200320/llm-ops-maya:1.2.48-rocm-gfx1100
 ```
 
 With no arguments the entrypoint serves the newest `/data/config/maya-*-hip.json` (`--backend hip --config … --host
@@ -283,7 +283,7 @@ The engine knobs on that lane, in one line each (they exist only as engine envir
 `--reserve-mib 1664` is the headroom knob, not a speed knob: the engine subtracts it per GPU before placing
 experts. Since 1.1.73 (#1026) the reserve is kept free for the whole run, and the engine's measured post-pool
 allocations (`late`, from `<pack>/vram-late.txt`, keyed per GPU, pack, settings and engine build stamp: 416 MiB
-a card for the 1.2.45 build, 384 on 1.2.44; a new build re-measures it on its first start) are kept **beside** it
+a card for the 1.2.45 build, the latest measured; a new build re-measures it on its first start) are kept **beside** it
 from the next start - with it kept, free-with-loaded reads ~2,000 MiB a card (reserve 1,664 + 416 `late`) and
 the pool places ~4,460 experts; without it the first start of a freshly built image falls to ~1,294 MiB free
 over the first requests and the engine can die once with a GPU memory access fault before the server restarts it
@@ -333,7 +333,7 @@ write only appears on a setup/pack rebuild); each bump's kept conversations and 
 
 Bump verification (the functional gates, cold starts, live-config equality, reserve honesty, slot outcomes,
 answer-identity hashes, 512k ladders and the opt-in knob screens behind every number above) is recorded per bump
-in [notes/maya.md](../../notes/maya.md): 1.2.45 on 20261229, 1.2.44 on 20261228, 1.2.40 on 20261225, 1.2.35 on 20261222, 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
+in [notes/maya.md](../../notes/maya.md): 1.2.48 on 20261231, 1.2.45 on 20261229, 1.2.44 on 20261228, 1.2.40 on 20261225, 1.2.35 on 20261222, 1.2.33 on 20261221, 1.2.19 on 20261216, 1.2.12 on 20261212, the bumps
 before it 20261104-20261211.
 With the prestage ring (2-rep final, 2026-11-07 on 1.1.56):
 **pp 968.5 / 994.9 t/s, tg 19.75 / 20.65 t/s at 40 / 85 %**, `cache_n` 0 on
@@ -385,14 +385,16 @@ mmproj at `/data/vision/<name>`. The mmproj's container path is load-bearing: it
 | --- | --- |
 | `--max-context 524288` | 512k context (a supported setup context; the model's trained context is 1M) |
 | `--kv f16` | **F16 KV pinned explicitly** (the no-lossy-optimization rule). The engine default is already F16, and its `--kv auto` stays F16 to 512K and switches to Q8 only past it; the explicit pin keeps that independent of the default. Engine log at load: `context 524288, kv f16 (f16) 5.62 GiB at the full context` |
-| `--gpus 0,1`, `--reserve-gb 2.4` | both cards, layer split (auto resolves to `GPU0:18L GPU1:22L`; ROCm GPU0 = the monitor card `/sys card1`, GPU1 = the headless `/sys card0`). Maya-L is 60 GB of weights on 2x24 GiB: 8307 routed experts live in VRAM and 6029 in the host RAM tier (CPU-computed), 0 on SSD (all 14336 resident). The reserve is the VRAM headroom knob and **symmetric per card** (no per-card knob in the engine): the setup's 3.0 left the serving plateau at ~2.1 GiB/card; 2.4 plus the batch workspace below lands free-with-loaded at ~500 MiB on the monitor card and ~530 MiB on the headless card through a 512k ladder, with a ~370 MiB transient dip on the monitor card during a 4K in-engine vision encode (the encoder runs on GPU0, 6 s, then returns). 3.0 → 1.45 (before the batch change) bought +960 VRAM experts and +4 % pp ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223) |
+| `--gpus 0,1`, `--reserve-gb 2.4` | both cards, layer split (auto resolves to `GPU0:18L GPU1:22L`; ROCm GPU0 = the monitor card `/sys card1`, GPU1 = the headless `/sys card0`). Maya-L is 60 GB of weights on 2x24 GiB: 8307 routed experts live in VRAM and 6029 in the host RAM tier (CPU-computed), 0 on SSD (all 14336 resident). The reserve is the VRAM headroom knob and **symmetric per card** (no per-card knob in the engine): the setup's 3.0 left the serving plateau at ~2.1 GiB/card; 2.4 plus the batch workspace below lands free-with-loaded at ~500 MiB on the monitor card and ~530 MiB on the headless card through a 512k ladder, with a ~370 MiB transient dip on the monitor card during a 4K in-engine vision encode (the encoder runs on GPU0, 6 s, then returns; on 1.2.48 the encode borrows through the vision-lend row below instead, re-measured with the 1.2.48 verification). 3.0 → 1.45 (before the batch change) bought +960 VRAM experts and +4 % pp ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223) |
 | `--ram-gb 32` | host RAM expert tier budget (KV RAM is subtracted from it). The setup leaves `--ram-gb auto` on discrete AMD, which sizes the tier from `MemAvailable` (~43 GB on this 62 GB host); explicit 32 keeps host headroom for the desktop. `MAYA_NC_MMAP_EXPERTS=1` (zero-copy OS-cached residency, 0 RAM experts) is the alternative arm if RAM pressure returns ([notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261222) |
 | `--drafting auto` | built-in MTP drafter (the setup default on multi-GPU HIP): MTP + n-gram lookup, adaptive verify window ≤ 8 and a self-planned confidence cutoff. `--spec-min-p 0.7`, `MAYA_NC_DRAFT_PROG_CONF=1` and the CPU-lane variants were screened and stay off (2026-12-23) |
 | `MAYA_NC_BATCH_MAX=4096` | the prefill row group. The HIP auto pick is capped at 1024 (fit-checked) and an explicit value bypasses that cap: 1024 → 2048 buys +11 % pp, 2048 → 4096 +4 % more (512 costs −20 %). The workspace is ~300 MiB/card per doubling and is **not** charged to the expert pool (it comes out of the reserve), so the reserve was raised to 2.4 to pay for it at the same ~500 MiB monitor floor. Adopted 2026-12-23: the 40/85 % ladder (out-pct 1) and the full 20/40/60/85 curve (out-pct 10) are in [notes/nemochonk/nano-95b-preview.md](../../notes/nemochonk/nano-95b-preview.md) 20261223 |
 | `--mmproj /data/vision/…` | vision enabled, in-engine (`nc_vision`); no `maya-vision`, no `VISION_FOOTPRINT_MB`. The tower caps pictures at **1540 px** (`max_image_size` baked into the mmproj: patch 14 x merge 2 = 28 px/token; a 3840x2160 picture is resized to 1540x868, 1705 vision rows / 1766 prompt tokens). The engine has no flag to raise it, so there is no vision budget knob; the GLM-lane `vision.max_tokens` and the DeepSeek `DS4_VISION_TOKENS` do not apply |
+| vision VRAM lending (new in 1.2.48) | the encoder stays on demand (0 MiB resident between pictures), and since 1.2.48 its VRAM is also borrowed only for the encode: when the expert pool is tight the engine demotes GPU-resident experts to their host backing buffers for the picture turn (discrete HIP reads them back over SDMA, no SSD ring) and restores them before text generation continues, so text tg after a picture keeps the pre-picture expert residency. Automatic, no knob; the reserves are preserved and an image request that cannot fit recovers cleanly. Measured with the 1.2.48 verification: [notes/maya.md](../../notes/maya.md) 20261231 |
 | `--ablate … --ablate-default off` | refusal direction loaded off by default; the `:ablation` alias turns it on per request (below) |
 | `MAYA_NC_VISION_CACHE_MIB` (unset = auto) | host RAM budget for the vision picture-embedding cache: 1/32 of host RAM clamped 512..4096 MiB, **2,002 MiB on this host** (1.2.44; was a fixed 512 MiB / 64 entries); `0` disables it. Since 1.2.44 a picture whose token span lies wholly inside a reused KV prefix skips vision encoding regardless of cache size |
-| `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer |
+| `MAYA_NC_PROFILE=/data/maya-nemochonk/nc-eprof.bin` | the engine's expert-profile warm-up across runs, kept in the lane tree with the tokenizer. Since 1.2.48 the profile file is written via safe replacement (a staged write, so an interrupted save cannot truncate it) |
+| `MAYA_NC_ZIPF_ALLOC` (default on since 1.2.48) | VRAM expert-slot placement: greedily allocates the slots across layers by marginal hit-probability per byte from the profile's hit data, keeping a safe floor per layer so flatter layers retain core experts (quality-neutral, placement only). `0` restores the pre-1.2.48 placement. The default-vs-`0` A/B is part of the 1.2.48 verification: [notes/maya.md](../../notes/maya.md) 20261231 |
 | `MAYA_NC_SLOT_KEEP=1`, `MAYA_NC_SLOT_FILE=/data/maya-nemochonk/slots.ncslots`, `MAYA_NC_SLOT_FILE_MIB=16384`, `MAYA_NC_SLOT_MIB=8192` | session parking: switched-out conversations park in RAM (8 GiB cap; one full 512k f16 slot is ~6 GB) and persist at QUIT to the lane tree's `.ncslots` file (16 GiB cap) |
 
 Bring-up and verification (2026-12-22, stock 1.2.35): the 1.2.33 image could not load the RAM tier in reasonable
@@ -492,14 +494,14 @@ Operational notes:
 On a machine with Docker and ~40 GB free (the ROCm SDK, the compile and the image), e.g. fedora-tuf:
 
 ```sh
-git clone --depth 1 --branch v1.2.45 https://github.com/mw00/project-maya.git maya   # next to this repo
+git clone --depth 1 --branch v1.2.48 https://github.com/mw00/project-maya.git maya   # next to this repo
 docker build -f deploy/maya/Dockerfile \
   --build-arg BASE_IMAGE=docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete \
   --build-arg ROCM_VERSION=7.2.1 \
   --build-arg LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d \
   --build-arg HIP_ARCH=gfx1100 \
   --build-arg ENGINES=maya,maya-ds4,maya-qwen4moe,maya-nemochonk \
-  --build-arg MAYA_REV=v1.2.45 \
+  --build-arg MAYA_REV=v1.2.48 \
   --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -t llm-ops-maya:local .
 ```
