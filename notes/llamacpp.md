@@ -103,3 +103,16 @@ lane-specific expectations.
   memory, with zero swap and zero reclaim events across both sweeps. The 26 GiB
   budget leaves enough headroom that even the 31B's full-level states do not
   reach the container cap.
+
+# 20270101 Pin full-rocm image to b12973
+
+The llama.cpp lanes now pin `ghcr.io/ggml-org/llama.cpp:full-rocm-b12973`
+instead of the floating `full-rocm` tag. On fedora-tuf the `full-rocm` tag
+resolved to `b12973` (commit `59b716523f1ba73be12a9f0f51eb4c072b7fa523`,
+digest `sha256:e943df16c9eb174a3f8178d361c979e9a9a7435df949a17551f47a80deba9c28`),
+matching upstream tag `full-rocm-b12973` and the digest recorded in the
+20261204 upgrade. The untagged local image `sha256:377a68b0...` is `b13024`
+(commit `2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737`, built 2026-12-06), used
+only by the temporary Qwen4 35B A3B test (`notes/qwen4/35B-A3B.md` 20261207).
+No lane behavior changes; the pin prevents a later floating pull from moving
+the serving lanes without review.

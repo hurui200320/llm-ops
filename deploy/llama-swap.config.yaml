@@ -108,7 +108,7 @@ macros:
       -p ${PORT}:8080
       -v /mnt/unenc-xfs/models:/models:z
       -v /mnt/unenc-xfs/llm-ops/templates:/templates:z
-      ghcr.io/ggml-org/llama.cpp:full-rocm
+      ghcr.io/ggml-org/llama.cpp:full-rocm-b12973
       --server
       --port 8080 --host 0.0.0.0
       --alias ${MODEL_ID}

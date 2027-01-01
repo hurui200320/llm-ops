@@ -28,14 +28,17 @@ curl -sL https://api.github.com/repos/mostlygeek/llama-swap/releases/latest | jq
 chmod +x /mnt/unenc-xfs/llama-swap
 ```
 
-To update docker images:
+The llama.cpp lanes pin `ghcr.io/ggml-org/llama.cpp:full-rocm-b12973` (digest
+`sha256:e943df16c9eb174a3f8178d361c979e9a9a7435df949a17551f47a80deba9c28`). Upstream
+publishes a per-build tag matching each digest; to update, pull the new build tag,
+record its digest, and update the pin in `llama-swap.config.yaml`:
 
 ```
-docker pull ghcr.io/ggml-org/llama.cpp:full-rocm
+docker pull ghcr.io/ggml-org/llama.cpp:full-rocm-b<build>
 ```
 
 Note that llamacpp's docker image is not the latest, it will build docker image on fixed interval.
-If latest docker doesn't work, build our own image:
+If the pinned image does not work, build our own image:
 
 ```bash
 docker build \
@@ -45,7 +48,7 @@ docker build \
   --build-arg APP_VERSION="$(git describe --tags --always)" \
   --build-arg APP_REVISION="$(git rev-parse HEAD)" \
   --progress=plain \
-  -t ghcr.io/ggml-org/llama.cpp:full-rocm .
+  -t ghcr.io/ggml-org/llama.cpp:full-rocm-b12973 .
 ```
 
 ### Cache budgets
